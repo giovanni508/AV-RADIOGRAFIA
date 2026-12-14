@@ -10,6 +10,7 @@ Per qualsiasi richiesta sui tuoi dati: **info@abbigliamentovincente.com**.
 - **Dati che scrivi tu**: nome, nome del negozio, città, numero di telefono.
 - **Risposte alla Radiografia**: tipo di negozio, numero di punti vendita, anni di attività, fascia di incasso, scontrino medio, vendite al giorno, giorni di apertura, valore e anzianità della merce, canali da cui arrivano i clienti, spesa in pubblicità, contatti dei clienti, controllo dei conti, priorità. Sono dati sul tuo negozio. Se non vuoi dare un numero, puoi rispondere «Non lo so» o «Preferisco non dirlo».
 - **Dati tecnici**: indirizzo IP e dati del browser, usati solo per far funzionare la pagina e per proteggerla da abusi e robot. Radiografia non usa cookie di profilazione.
+- **Dati di navigazione e provenienza**: la campagna o il link da cui arrivi (parametri utm, identificativi del clic di Meta o Google), il sito da cui arrivi e le schermate della Radiografia che apri, con l'ora.
 
 ### 3. Perché li usiamo e su quale base
 | Finalità | Base giuridica |
@@ -17,6 +18,7 @@ Per qualsiasi richiesta sui tuoi dati: **info@abbigliamentovincente.com**.
 | Calcolarti la Radiografia e mostrarti il risultato | Esecuzione di una tua richiesta (art. 6.1.b GDPR) |
 | Ricontattarti per telefono o WhatsApp per fissare e svolgere la call gratuita che hai chiesto, e mandarti i promemoria dell'appuntamento | Misure precontrattuali su tua richiesta (art. 6.1.b GDPR) |
 | Proteggere la pagina da abusi, robot e accessi non autorizzati | Legittimo interesse del titolare (art. 6.1.f GDPR) |
+| Capire quali campagne e quali domande funzionano, per migliorare la Radiografia e le inserzioni | Legittimo interesse del titolare (art. 6.1.f GDPR) |
 | Rispettare obblighi di legge | Obbligo legale (art. 6.1.c GDPR) |
 
 Non usiamo i tuoi dati per comunicazioni promozionali diverse dalla call che hai chiesto senza un tuo consenso separato. Non c'è nessun processo decisionale automatizzato: i conti della Radiografia sono calcoli fatti con i numeri che scrivi tu e non producono decisioni che ti riguardano.
@@ -37,7 +39,7 @@ I dati non vengono venduti né ceduti ad altri.
 Il titolare ha sede negli Stati Uniti e alcuni fornitori sono società statunitensi. I dati possono quindi essere trattati negli USA. Il trasferimento avviene sulla base della decisione di adeguatezza della Commissione europea per le società aderenti al EU-U.S. Data Privacy Framework oppure delle clausole contrattuali standard approvate dalla Commissione (art. 46 GDPR).
 
 ### 7. Per quanto tempo li teniamo
-Per **24 mesi dall'ultimo contatto** con te, poi li cancelliamo o li rendiamo anonimi, salvo un tempo più lungo richiesto dalla legge (per esempio se diventi cliente). Se chiedi la cancellazione, li cancelliamo prima.
+Per **24 mesi dall'ultimo contatto** con te, poi li cancelliamo o li rendiamo anonimi, salvo un tempo più lungo richiesto dalla legge (per esempio se diventi cliente). Gli identificativi del clic (fbclid, gclid) li cancelliamo dopo 90 giorni; il resto segue i 24 mesi. Se chiedi la cancellazione, li cancelliamo prima.
 
 ### 8. I tuoi diritti
 In ogni momento puoi chiedere l'accesso ai tuoi dati (art. 15), la rettifica (art. 16), la cancellazione (art. 17), la limitazione del trattamento (art. 18), la portabilità (art. 20) e opporti al trattamento basato sul legittimo interesse (art. 21). Se hai dato un consenso, puoi revocarlo quando vuoi. Basta scrivere a **info@abbigliamentovincente.com**.
