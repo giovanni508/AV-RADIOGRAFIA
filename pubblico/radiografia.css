@@ -1,0 +1,384 @@
+/* Radiografia · stile «LED chiaro» (designer, 10/12/2026). Riccardo: «si facciamolo cosi piu led e futuristico brandizzato abbigliamento vincente».
+   Si carica dopo stile/av.css. Pagina chiara; il buio del LED vive solo nella «lastra», lo schermo dove si accendono le 5 aree.
+   Regole: un solo bagliore per schermata e solo nella lastra; la luce non è mai l'unico segnale (spia + parola, vertebra + icona);
+   movimento solo all'arrivo dopo un tocco, spento con «riduci movimento»; contrasto AA.
+   Gli HEX stanno solo nel blocco dei token: marchio AV, tema scuro di av.css e notte di led.tokens.json. Nessun colore nuovo.
+   Niente stili in linea: la CSP non li permette. Classi e attributi in docs/markup-v2.md.
+   0 carattere   1 token   2 pagina e testata   3 lastra e spina   4 domande   5 spunti e barre   6 risultato   7 altre pagine   8 Regia   9 movimento e accessibilità */
+
+/* ---------- 0. Carattere: Plus Jakarta Sans per tutto, quello del marchio (Riccardo, 10/12: «font piu attuali e meno robotici»).
+   Il file lo dichiara già stile/av.css. Le cifre grandi: peso 800 e cifre tabulari, così restano «da display» senza essere strette ---------- */
+
+/* ---------- 1. Token ---------- */
+.av{
+  --av-testi:"Plus Jakarta Sans",system-ui,-apple-system,"Segoe UI",sans-serif;
+  --av-titoli:"Plus Jakarta Sans",system-ui,-apple-system,"Segoe UI",sans-serif;
+  /* lo schermo della lastra: la notte del LED */
+  --rx-schermo:#030A1A;          /* led notte 1000 */
+  --rx-schermo-filo:#1D3157;     /* led notte 700: griglia e fili, decorativo */
+  --rx-schermo-spento:#1A2C4D;   /* led notte 600: vertebra spenta */
+  --rx-schermo-bordo:#6F87AD;    /* led notte 400: contorno della vertebra spenta, 5,4:1 */
+  --rx-schermo-fioco:#A9BEDC;    /* led notte 200: testo fioco, 10,4:1 */
+  --rx-schermo-testo:#EEF3F8;    /* led notte 50: testo, 17,7:1 */
+  --rx-schermo-scelto:#143260;   /* led notte 800: riga dell'area di adesso */
+  /* la luce è blu Abbigliamento Vincente: azzurro del marchio per ciò che è acceso, blu AV per il bagliore */
+  --rx-luce:var(--av-blu-300);   /* 8,4:1 sullo schermo */
+  --rx-alone:rgb(47 124 246/.6); /* blu AV */
+  /* stati sulla lastra: i colori di stato del tema scuro di av.css (9,7 · 11,1 · 8,2 :1 sullo schermo) */
+  --rx-forza:#4CCB9B; --rx-approfondire:#F0B95A; --rx-subito:#FF8087;
+  --rx-spia:10px; --rx-r-lastra:20px;
+}
+
+/* ---------- 2. Pagina e testata ---------- */
+html{scroll-padding:48px 0 calc(100px + env(safe-area-inset-bottom,0px))}
+.av :where(h1,h2,h3){font-weight:800;letter-spacing:-.025em}
+.av-err{overflow-wrap:anywhere}
+.av-err .av-ico{margin-top:2px}
+/* la striscia «Prototipo» sta sopra l'app, che riempie solo il resto dello schermo */
+body[data-registro="negozio"]{display:flex;flex-direction:column;min-height:100dvh}
+body[data-registro="negozio"]>.av-app{flex:1;min-height:0;width:100%;grid-template-columns:minmax(0,1fr);overflow-x:clip}
+/* testata chiara: «Indietro» a sinistra, il marchio a destra. Niente più fascia blu */
+body[data-registro="negozio"] .av-testa{padding:calc(2px + env(safe-area-inset-top,0px)) var(--av-4) 0;background:transparent;color:var(--av-testo)}
+body[data-registro="negozio"] .av-testa-riga{display:flex;align-items:center;justify-content:space-between;gap:var(--av-3);min-height:56px;margin:0}
+body[data-registro="negozio"] .av-testa .marchio{display:block;height:auto;width:180px;max-width:none}
+body[data-registro="negozio"] .av-testa .marchio-cornice{flex:none;margin-inline-start:auto}
+body[data-registro="negozio"] .av-testa .marchio-cornice:first-child{margin-inline-start:0;margin-inline-end:auto}
+/* markup di prima (logo senza <picture>): finché il server non riparte con le pagine nuove */
+body[data-registro="negozio"] .av-testa-riga>.marchio{flex:none;margin-inline-start:auto}
+body[data-registro="negozio"] .av-testa-riga>.marchio:first-child{margin-inline-start:0;margin-inline-end:auto}
+body[data-registro="negozio"] .av-testa :is(h1,h2){color:var(--av-titolo)}
+body[data-registro="negozio"] .av-testa h1{margin:var(--av-3) 0 var(--av-1);font-size:clamp(2rem,1.4rem + 3vw,3rem);line-height:1.04;letter-spacing:-.03em;overflow-wrap:anywhere}
+body[data-registro="negozio"] .av-testa p{color:var(--av-testo-2)}
+body[data-registro="negozio"] .av-testa :focus-visible{outline-color:var(--av-fuoco)}
+body[data-registro="negozio"] .av-testa .quando{color:var(--av-titolo);font:800 var(--av-t-xl)/1.2 var(--av-titoli);font-variant-numeric:tabular-nums}
+/* sotto i 375 px il logo intero non ci sta alla sua misura minima: resta il segno (vedi il <picture> in testata) */
+@media (max-width:374px){body[data-registro="negozio"] .av-testa .marchio{width:auto;height:32px}}
+/* «Suoni»: pillola con la spia (accesa = suoni sì) e l'altoparlante. La crea radiografia.js: senza JavaScript non c'è */
+.suoni{flex:none;gap:8px;min-height:44px;min-width:44px;padding:0 14px 0 12px;background:var(--av-foglio)}
+.suoni::before{content:"";width:var(--rx-spia);height:var(--rx-spia);flex:none;border-radius:50%;box-shadow:inset 0 0 0 1.5px var(--av-testo-2)}
+.suoni[aria-pressed="true"]::before{background:var(--av-ok);box-shadow:none}
+.suoni[aria-pressed="true"] .muto,.suoni[aria-pressed="false"] .onde{display:none}
+/* con «Indietro» in testata a 375-440 px non ci sta tutto: il bottone diventa tondo, l'altoparlante (con le onde o barrato) dice se è acceso */
+@media (max-width:440px){.av-testa-riga:has(.indietro) .suoni{width:44px;padding:0;justify-content:center}.av-testa-riga:has(.indietro) .suoni::before{display:none}}
+.av-testa-riga:has(.indietro) .suoni-testo{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+.av-testa-riga .suoni{order:3}
+/* tutto quello che si preme è una pillola vera, con bordo e fondo pieno */
+.indietro{min-height:44px;padding:0 14px 0 8px;gap:6px;background:var(--av-foglio);font-weight:600}
+body[data-registro="negozio"] .av-testa-riga:has(.indietro){gap:var(--av-2)}
+body[data-registro="negozio"] .av-testa-riga .indietro{font-size:var(--av-t-m)}
+body[data-registro="negozio"] .av-corpo{padding:var(--av-4) var(--av-4) var(--av-6)}
+/* domande ed «Ecco cosa vedo»: sotto c'è già la barra col bottone, niente spazio in più */
+body[data-registro="negozio"] :is(.schermata-domanda,.schermata-spunto).av-corpo{padding-bottom:var(--av-3)}
+/* barra in basso: solo il bottone pieno, a tutta larghezza */
+body[data-registro="negozio"] .av-basso--azione{background:var(--av-sfondo);border-top:0;padding:var(--av-1) var(--av-4) calc(var(--av-3) + env(safe-area-inset-bottom,0px))}
+.av-basso--azione>form{display:flex;flex:1}.av-basso--azione>form>.av-btn{flex:1}
+.av-basso--azione .av-btn{min-width:0;padding-inline:var(--av-3);min-height:52px;font-size:var(--av-t-l);font-weight:600}
+body[data-registro="negozio"] .av-btn{font-weight:600}
+/* gli stati sulla pagina chiara: spia + parola, pillola con bordo (stile LED) */
+body[data-registro="negozio"] .av-stato{gap:7px;padding:3px 12px 3px 10px;border:1px solid var(--av-linea);background:var(--av-foglio);color:var(--av-testo);font-size:var(--av-t-s);font-weight:600;white-space:normal}
+body[data-registro="negozio"] .av-stato::before{content:"";width:var(--rx-spia);height:var(--rx-spia);flex:none;border-radius:50%;background:var(--av-testo-2)}
+body[data-registro="negozio"] .av-stato--ok::before{background:var(--av-ok)}
+body[data-registro="negozio"] .av-stato--attesa::before{background:var(--av-attesa)}
+body[data-registro="negozio"] .av-stato--errore::before{background:var(--av-errore)}
+body[data-registro="negozio"] .av-stato .av-ico{display:none}
+body[data-registro="negozio"] .area-stato:not(.av-stato--ok,.av-stato--attesa,.av-stato--errore).av-stato::before{background:transparent;border:1.5px dashed var(--av-testo-2)}
+
+/* ---------- 3. Lastra: lo schermo diagnostico ---------- */
+.lastra{position:relative;isolation:isolate;overflow:hidden;display:grid;gap:var(--av-2);padding:10px var(--av-4);border-radius:var(--rx-r-lastra);background-color:var(--rx-schermo);
+  background-image:linear-gradient(var(--rx-schermo-filo) 1px,transparent 1px),linear-gradient(90deg,var(--rx-schermo-filo) 1px,transparent 1px);background-size:100% 18px,18px 100%;
+  color:var(--rx-schermo-testo);box-shadow:inset 0 0 0 1px var(--rx-schermo-filo)}
+/* la griglia resta sotto un velo: si vede appena */
+.lastra::before{content:"";position:absolute;inset:0;z-index:-1;background:var(--rx-schermo);opacity:.72}
+.av-testa .lastra{margin-top:var(--av-1);padding-inline:12px}
+.lastra :focus-visible{outline-color:var(--rx-luce)}
+/* riga di lettura: spia + parola. Ambra = sto leggendo, verde = completa, azzurro = ecco cosa ho visto, vuota = pronta */
+.lettura{display:flex;align-items:center;justify-content:space-between;gap:var(--av-3);min-height:24px;font-size:var(--av-t-s);font-weight:600;color:var(--rx-schermo-fioco);font-variant-numeric:tabular-nums}
+.lettura>span:first-child{display:inline-flex;align-items:center;gap:8px;color:var(--rx-schermo-testo)}
+.lettura>span:last-child{font-size:var(--av-t-s);font-weight:700}
+.spia{display:inline-block;width:var(--rx-spia);height:var(--rx-spia);flex:none;border-radius:50%;box-shadow:inset 0 0 0 1.5px var(--rx-schermo-fioco)}
+[data-lettura="leggo"] .spia{background:var(--rx-approfondire);box-shadow:none}
+[data-lettura="ok"] .spia{background:var(--rx-forza);box-shadow:none}
+[data-lettura="vista"] .spia{background:var(--rx-luce);box-shadow:none}
+/* barra a segmenti del percorso: decorativa, «domanda 2 di 4» lo dice a parole */
+.avanzamento{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);gap:3px;height:6px;padding-bottom:4px;border-bottom:1px solid var(--rx-schermo-filo);box-sizing:content-box}
+.avanzamento i{border-radius:1px;background:var(--rx-schermo-spento)}
+.avanzamento .fatto{background:var(--rx-luce)}
+.avanzamento .qui{background:var(--rx-schermo-testo)}
+.lastra:not(:has(.avanzamento)) .lettura{padding-bottom:6px;border-bottom:1px solid var(--rx-schermo-filo)}
+
+/* la spina: una riga per area. Vertebra a sinistra, nome e stato scritti accanto. Il midollo si accende fra due aree accese */
+.aree{--osso-l:30px;--osso-a:20px;--ala:5px;--r-osso:6px;--ico:14px;--riga:24px;--passo:3px;--nome:.9375rem;--stato:var(--av-t-s);--colonna:8px}
+.aree{display:grid;gap:var(--passo);margin:0;padding:0;list-style:none}
+.area{position:relative;display:grid;grid-template-columns:calc(var(--osso-l) + 2 * var(--ala) + 6px) minmax(0,1fr);gap:var(--colonna);align-items:start;min-height:var(--riga);padding:0 6px 0 3px;border-radius:12px;color:var(--rx-schermo-testo)}
+.area::after{content:"";position:absolute;z-index:0;left:calc(3px + (var(--osso-l) + 2 * var(--ala) + 6px) / 2 - 1px);top:calc((var(--riga) - var(--osso-a)) / 2 + var(--osso-a) / 2);height:calc(100% + var(--passo));width:2px;background:var(--rx-schermo-spento)}
+.area:last-child::after{display:none}
+.area:not([data-stato="spento"]):has(+ .area:not([data-stato="spento"]))::after{background:var(--rx-luce)}
+.osso{--c:var(--rx-schermo-bordo);position:relative;z-index:1;display:grid;place-items:center;justify-self:center;width:var(--osso-l);height:var(--osso-a);margin-top:calc((var(--riga) - var(--osso-a)) / 2);border:1.5px solid var(--c);border-radius:var(--r-osso);background:var(--rx-schermo-spento);color:var(--rx-schermo)}
+.osso::before,.osso::after{content:"";position:absolute;top:50%;width:var(--ala);height:44%;translate:0 -50%;border-radius:2px;background:var(--c)}
+.osso::before{right:calc(100% + 1px)}.osso::after{left:calc(100% + 1px)}
+.osso .av-ico{width:var(--ico);height:var(--ico);stroke-width:3}
+.area[data-stato="ora"] .osso{--c:var(--rx-luce);border-width:2px;background:var(--rx-schermo-scelto)}
+.area[data-stato="forza"] .osso{--c:var(--rx-forza);background:var(--c)}
+.area[data-stato="approfondire"] .osso{--c:var(--rx-approfondire);background:var(--c)}
+.area[data-stato="subito"] .osso{--c:var(--rx-subito);background:var(--c)}
+.area[data-stato="scoprire"] .osso{--c:var(--rx-schermo-fioco);border-style:dashed;background:transparent;color:var(--rx-schermo-fioco)}
+/* il solo bagliore della schermata: l'area di adesso; nel risultato, la priorità */
+.area[aria-current] .osso,.aree:not(:has([aria-current])) .area[data-priorita="si"] .osso{box-shadow:0 0 0 3px var(--rx-schermo),0 0 18px 5px var(--rx-alone)}
+.area[aria-current]{background:var(--rx-schermo-scelto);box-shadow:inset 2px 0 0 var(--rx-luce)}
+.area-testi{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:0 var(--av-2);min-width:0;min-height:var(--riga);line-height:1.15}
+.area-nome{font:700 var(--nome)/1.2 var(--av-titoli);letter-spacing:-.01em;color:var(--rx-schermo-fioco);overflow-wrap:anywhere}
+.area:not([data-stato="spento"]) .area-nome{color:var(--rx-schermo-testo)}
+/* lo stato: spia + parola chiara, si legge anche senza il colore */
+.area .area-stato{display:inline-flex;align-items:center;gap:7px;font-size:var(--stato);font-weight:600;color:var(--rx-schermo-testo)}
+.area .area-stato:not(.av-solo-voce)::before{content:"";width:var(--rx-spia);height:var(--rx-spia);flex:none;border-radius:50%;background:var(--c,var(--rx-luce))}
+.area[data-stato="forza"] .area-stato{--c:var(--rx-forza)}.area[data-stato="approfondire"] .area-stato{--c:var(--rx-approfondire)}.area[data-stato="subito"] .area-stato{--c:var(--rx-subito)}
+.area[data-stato="scoprire"] .area-stato::before{background:transparent;box-shadow:inset 0 0 0 1.5px var(--rx-schermo-fioco)}
+.area[data-stato="ora"] .area-stato{color:var(--rx-luce)}
+.area-priorita{display:inline-flex;align-items:center;gap:5px;font-size:var(--av-t-s);font-weight:600;color:var(--rx-schermo-testo)}
+.area-priorita .av-ico{width:16px;height:16px;stroke-width:2.4;color:var(--rx-luce)}
+.aree-nota{font-size:var(--av-t-m);color:var(--rx-schermo-fioco)}
+/* in testata (domande ed «Ecco cosa vedo») la priorità è la bandiera accanto al nome: la parola resta per chi usa la voce, e sta in 390×844 */
+.av-testa .area-testi{justify-content:flex-start}
+.av-testa .area-priorita{order:1}.av-testa .area-stato{order:2;margin-inline-start:auto}
+.av-testa .pri-testo{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+.priorita-pill{display:inline-flex;align-items:center;gap:5px;padding:3px 12px 3px 9px;border:1.5px solid var(--av-titolo);border-radius:99px;font-size:var(--av-t-s);font-weight:600;color:var(--av-titolo)}
+.priorita-pill .av-ico{width:16px;height:16px;stroke-width:2.4;color:var(--av-azione)}
+/* misure: piccola in testata, media nell'apertura, grande nel risultato e nella Regia */
+.apertura .aree{--osso-l:44px;--osso-a:26px;--ala:7px;--r-osso:8px;--riga:30px;--nome:var(--av-t-l);--colonna:var(--av-3)}
+:is(.risultato,.av-lavoro) .aree{--osso-l:52px;--osso-a:34px;--ala:8px;--r-osso:10px;--ico:22px;--riga:54px;--nome:var(--av-t-l);--stato:var(--av-t-m);--colonna:var(--av-3)}
+:is(.risultato,.av-lavoro) .area-testi{flex-direction:column;align-items:flex-start;justify-content:center;gap:3px}
+
+/* ---------- 4. Domande ---------- */
+.domande{gap:var(--av-4)}
+.schermata-domanda,.schermata-spunto{padding-top:var(--av-4)}
+body[data-registro="negozio"] .schermata-domanda{padding-top:var(--av-2)}
+.domanda{display:grid;gap:6px;min-width:0;margin:0;padding:0;border:0}
+.domanda legend{padding:0;margin-bottom:0}
+.domanda .d{font-size:clamp(1.5rem,1.25rem + 1.1vw,1.875rem);line-height:1.12}
+.perche{font-size:var(--av-t-m);color:var(--av-testo-2)}
+.perche b{color:var(--av-testo);font-weight:600}
+.scelte{display:grid;gap:8px}
+/* una risposta = una pillola con la spia: spenta = da scegliere, accesa = la risposta già data */
+body[data-registro="negozio"] .scelte .av-scelta{min-height:52px;padding:6px 20px 6px 18px;gap:14px;border-color:var(--av-bordo);border-radius:var(--av-r-pillola);font-size:var(--av-t-l);font-weight:600;font-variant-numeric:tabular-nums}
+/* con 6 risposte o più (la 1a) le pillole si stringono a 46 px, così la schermata resta senza scorrere */
+body[data-registro="negozio"] .scelte:has(>:nth-child(6)){gap:5px}
+body[data-registro="negozio"] .scelte:has(>:nth-child(6)) .av-scelta{min-height:46px;padding-block:4px}
+button.av-scelta{width:100%;font:inherit;color:var(--av-testo);text-align:start;cursor:pointer;transition:background-color var(--av-svelto),border-color var(--av-svelto),transform var(--av-svelto)}
+button.av-scelta::before{content:"";width:var(--rx-spia);height:var(--rx-spia);flex:none;border-radius:50%;box-shadow:inset 0 0 0 1.5px var(--av-testo-2)}
+button.av-scelta:active{transform:scale(.98)}
+button.av-scelta:focus-visible{outline:3px solid var(--av-fuoco);outline-offset:2px}
+.scelta[aria-pressed="true"]{border-color:var(--av-azione)!important;border-width:2px;background:var(--av-scelto);font-weight:700}
+.scelta[aria-pressed="true"]::before{background:var(--av-azione);box-shadow:none}
+@media (hover:hover) and (pointer:fine){button.av-scelta:hover{border-color:var(--av-azione);background:var(--av-scelto)}}
+/* «Non lo so» (la casella dei numeri): spento e tratteggiato, l'imbastitura del marchio. È una risposta valida */
+.non-so,.scelte .av-scelta:is([value="non_so"],:has(input[value="non_so"])){border-style:dashed!important;border-width:2px!important;background:transparent!important}
+button.av-scelta[value="non_so"]:not([aria-pressed="true"])::before{box-shadow:none;border:1.5px dashed var(--av-testo-2)}
+.scelte .av-scelta[value="non_so"][aria-pressed="true"]{background:var(--av-scelto)!important}
+/* con l'errore «Scegli almeno una risposta» la riga «Puoi sceglierne più di una» lascia il posto all'errore, che dice già «almeno una»:
+   così «Non lo so» non resta sotto «Avanti» (collaudo 10/12) */
+.domanda:has(>.av-err)>.av-aiuto{display:none}
+.se-altro{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:var(--av-2);align-items:end}
+.se-altro label,.se-altro .av-err{grid-column:1/-1}
+.se-altro .av-err{order:3}
+/* col campo «Altro» aperto le risposte stanno su due colonne, così la schermata resta senza scorrere */
+.domanda:has(.se-altro) .scelte{grid-template-columns:repeat(2,minmax(0,1fr))}
+.domanda:has(.se-altro) .scelte .av-scelta{font-size:var(--av-t-m);padding-inline:14px}
+/* il numero: cifre strette e tabulari, come un display */
+.numero input{min-height:64px;font:800 2rem/1 var(--av-titoli);letter-spacing:-.02em;font-variant-numeric:tabular-nums lining-nums;color:var(--av-titolo)}
+.domanda:has(.non-so :checked) .numero{display:none}
+.informativa summary,.come-conti summary{display:flex;align-items:center;min-height:44px;color:var(--av-link);font-weight:600;cursor:pointer}
+.informativa p,.informativa li,.informativa td,.informativa th{color:var(--av-testo-2);font-size:var(--av-t-s)}
+.informativa h2,.informativa h3,.informativa h4{font-size:var(--av-t-m);margin-top:var(--av-3)}
+/* Testi legali (11/12/2026): l'informativa in /privacy e sotto la casella. Le tabelle scorrono da sole a 320 px. */
+.testo-legale h2{font-size:var(--av-t-xl)}
+.testo-legale h3{font-size:var(--av-t-l);margin-top:var(--av-3)}
+.testo-legale ul,.informativa ul{padding-inline-start:1.25em;list-style:disc}
+.testo-legale ul ul,.informativa ul ul{list-style:circle}
+.testo-legale li+li,.informativa li+li{margin-top:var(--av-1)}
+.testo-legale table,.informativa table{display:block;overflow-x:auto;border-collapse:collapse;max-width:100%}
+.testo-legale :is(td,th),.informativa :is(td,th){padding:var(--av-2);border:1px solid var(--av-bordo);text-align:start;vertical-align:top}
+.av-scelta a{color:var(--av-link);font-weight:600}
+/* Il campo trappola per i robot: fuori dallo schermo, non raggiungibile con la tastiera, nascosto ai lettori di schermo. */
+.trappola{position:absolute;left:-10000px;top:auto;width:1px;height:1px;overflow:hidden}
+/* apertura: testo a 16 px e, col nome del negozio lungo, titolo più piccolo: così sta in 390×844 senza finire sotto «Inizia» (collaudo 10/12) */
+.apertura>p{font-size:var(--av-t-m)}
+body[data-registro="negozio"] .av-testa h1.nome-lungo{font-size:var(--av-t-xl);line-height:1.12}
+
+/* ---------- 5. Spunti e barre ---------- */
+.spunti{display:grid;gap:var(--av-3);margin:0;padding:0;list-style:none}
+.spunto{display:block;font-size:var(--av-t-l);line-height:1.38}
+.spunto>.barra{margin-top:var(--av-2)}
+.spunti>.spunto+.spunto{padding-top:var(--av-3);border-top:1px solid var(--av-linea)}
+/* i numeri nel testo si accendono come un display: stretti, tabulari, navy */
+.cifra{font:800 1.15em/1.05 var(--av-titoli);font-variant-numeric:tabular-nums lining-nums;color:var(--av-titolo);letter-spacing:-.01em}
+.spunto-area{display:flex;flex-wrap:wrap;gap:var(--av-2);align-items:center;font-size:var(--av-t-l)}
+.spunti-vuoto{padding:var(--av-3) var(--av-4);border:2px dashed var(--av-bordo);border-radius:var(--av-r-campo);font-size:var(--av-t-l)}
+.nota{font-weight:600}
+.schermata-spunto{gap:var(--av-3)}
+.schermata-spunto h1{font-size:var(--av-t-xl)}
+.schermata-spunto .spunto{font-size:var(--av-corpo)}
+/* barra a segmenti: pieno = sicuro, contorno = fin dove può arrivare, spento = il resto. Il numero vero è nel testo */
+.barra{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);gap:3px;height:12px;margin-top:4px}
+.barra i{border-radius:2px;background:var(--av-linea)}
+.barra .si{background:var(--av-azione)}
+.barra .forse{background:transparent;box-shadow:inset 0 0 0 1.5px var(--av-azione)}
+.scala{display:flex;justify-content:space-between;max-width:none;margin-top:-2px;font-size:var(--av-t-s);line-height:1.3;color:var(--av-testo-2);font-variant-numeric:tabular-nums}
+
+/* ---------- 6. Risultato ---------- */
+.risultato{gap:var(--av-5)}
+.risultato>.fermo,.risultato>.scorre{display:grid;gap:var(--av-5);min-width:0}
+.prenota{display:grid;gap:var(--av-2)}
+.prenota>p:first-child{font-size:var(--av-t-l);font-weight:500}
+.prenota .av-aiuto{text-align:center;font-size:var(--av-t-m)}
+.prenota .av-btn--primario{min-height:60px;font-size:1.1875rem}
+.prenota[data-dove="basso"]{padding:var(--av-5) var(--av-4);border:1px solid var(--av-linea);border-radius:var(--rx-r-lastra);background:var(--av-foglio)}
+.spunti-forti,.in-call{display:grid;gap:var(--av-3)}
+.spunti-forti .spunti{gap:var(--av-5)}
+.spunti-forti .spunto-dove{margin-bottom:var(--av-2)}
+.spunto-testo{display:block}
+.spunto-dove{display:flex;flex-wrap:wrap;gap:6px 10px;align-items:center;font-size:var(--av-t-m);font-weight:600}
+.righe-call{display:grid;margin:0;padding:0;list-style:none;border:1px solid var(--av-linea);border-radius:var(--rx-r-lastra);background:var(--av-foglio)}
+.righe-call>li{position:relative;display:grid;gap:2px;padding:var(--av-4) var(--av-4) var(--av-4) calc(var(--av-4) + var(--rx-spia) + var(--av-3));border-top:1px solid var(--av-linea);font-size:var(--av-t-l);line-height:1.35}
+.righe-call>li:first-child{border-top:0}
+.righe-call>li::before{content:"";position:absolute;left:var(--av-4);top:calc(var(--av-4) + 7px);width:var(--rx-spia);height:var(--rx-spia);border-radius:50%;background:var(--av-azione)}
+.righe-call>li[data-stato="subito"]::before{background:var(--av-errore)}
+.righe-call>li[data-stato="approfondire"]::before{background:var(--av-attesa)}
+.righe-call b{font-size:var(--av-t-m);font-weight:600}
+.conti{display:grid}
+.conti>div{padding:var(--av-3) 0;border-top:1px solid var(--av-linea)}
+.conti dt{font-weight:600}
+.conti dd{overflow-wrap:anywhere;color:var(--av-testo-2);font-variant-numeric:tabular-nums}
+.conti .av-manca{display:inline-block}
+.come-conti{border-top:1px solid var(--av-linea);border-bottom:1px solid var(--av-linea)}
+/* in fondo: chi c'è dietro, senza pubblicità */
+.firma{display:flex;align-items:center;gap:var(--av-3);padding-top:var(--av-2);color:var(--av-testo-2);font-size:var(--av-t-xs)}
+.firma img{height:32px;width:auto;flex:none}
+.firma b{color:var(--av-titolo);font-weight:700}
+.firma a{color:var(--av-link)}
+/* computer: la lastra e «Prenota» restano ferme a sinistra, a destra quello che vedo */
+@media (min-width:1024px){
+  body[data-registro="negozio"]>.av-app:has(.risultato){max-width:1160px;padding-inline:var(--av-6)}
+  .risultato{display:grid;grid-template-columns:minmax(0,440px) minmax(0,1fr);gap:var(--av-7);align-items:start}
+  .risultato>.fermo{position:sticky;top:var(--av-5)}
+  /* SPEC v2: «Prenota la call» in alto e in fondo, anche qui (collaudo 10/12). Quello a sinistra resta sempre visibile ed è il solo pieno:
+     in fondo diventa di contorno, così sullo schermo c'è un solo bottone pieno */
+  .risultato .prenota[data-dove="basso"] .av-btn--primario{background:var(--av-foglio);border-color:var(--av-azione);color:var(--av-link)}
+  .risultato .prenota[data-dove="basso"] .av-btn--primario:active{background:var(--av-scelto);box-shadow:none}
+}
+
+/* ---------- 7. Altre pagine: orari ---------- */
+.orari{gap:var(--av-5)}
+.giorno{min-width:0;margin:0;padding:0;border:0}
+.giorno legend{padding:0;margin-bottom:var(--av-2);font-weight:700;color:var(--av-titolo)}
+.ore{display:grid;grid-template-columns:repeat(auto-fill,minmax(6.5rem,1fr));gap:var(--av-2)}
+/* la barra degli orari da 375 px in su: «La tua radiografia» (di contorno) prende solo lo spazio che le serve e sta su una riga, il resto va
+   a «Prenota la call». Sotto i 375 px non ci stanno tutti e due su una riga: stanno uno sopra l'altro, ognuno su una riga sola */
+@media (max-width:374px){
+  .av-basso--azione:has(>a.av-btn:not(.av-btn--primario)):has(>.av-btn--primario){flex-wrap:wrap;gap:var(--av-2)}
+  .av-basso--azione:has(>a.av-btn:not(.av-btn--primario)):has(>.av-btn--primario)>.av-btn{flex:1 1 100%;white-space:nowrap}
+}
+@media (min-width:375px){
+  .av-basso--azione:has(.av-btn--primario)>a.av-btn:not(.av-btn--primario){flex:0 1 auto;gap:var(--av-1);padding-inline:var(--av-2) var(--av-3);font-size:var(--av-t-m);white-space:nowrap}
+  .av-basso--azione:has(>a.av-btn:not(.av-btn--primario))>.av-btn--primario{padding-inline:var(--av-2);white-space:nowrap}
+}
+.ore .av-scelta{justify-content:center;padding-inline:var(--av-3);border-radius:var(--av-r-pillola);font-weight:700;font-variant-numeric:tabular-nums}
+
+/* ---------- 8. Regia ---------- */
+.av-lato .esci{margin-top:auto;display:flex}
+.av-lato .esci button{width:100%;margin:0;border:0;background:none;font-family:inherit;line-height:inherit;cursor:pointer}
+@media (max-width:900px){.av-lato .esci{margin-top:0;flex:1}}
+.contatori{--av-colonne:4}
+.av-tabella td .av-piccolo{display:block}
+.fascia{display:grid;justify-items:start;gap:4px}
+/* GoHighLevel (10/12/2026): lo stato degli invii sotto lo stato della radiografia, e il motivo di un errore nella scheda */
+.stato-con-ghl{display:grid;justify-items:start;gap:var(--av-1)}
+.invii dd{display:grid;justify-items:start;gap:var(--av-1)}
+.invii .motivo{overflow-wrap:anywhere}
+.av-tabella .av-stato{white-space:normal}
+.av-tabella td:not(:first-child){overflow-wrap:break-word}
+/* titolo della scheda: un nome con una parola lunghissima o un indirizzo web va a capo dove serve, come nelle pagine del lead (collaudo 10/12) */
+.av-lavoro .av-capo>div{min-width:0;max-width:100%}
+.av-lavoro .av-capo :is(h1,.av-fila){overflow-wrap:anywhere}
+.av-lavoro .av-capo .av-stato{flex:0 1 auto;white-space:normal}
+.torna{justify-self:start;padding-inline:0;margin-bottom:var(--av-3)}
+.sezioni{gap:var(--av-5)}
+.area-scheda{display:grid;gap:var(--av-3);padding-top:var(--av-4);border-top:1px solid var(--av-linea)}
+.area-scheda h3{display:flex;flex-wrap:wrap;gap:var(--av-2);align-items:center}
+.area-scheda .spunto{font-size:var(--av-t-m)}
+.av-lavoro .righe-call{border:0;background:none}
+.av-lavoro .righe-call>li{padding:var(--av-2) 0 var(--av-2) calc(var(--rx-spia) + var(--av-3));font-size:var(--av-t-m)}
+.av-lavoro .righe-call>li::before{left:0;top:calc(var(--av-2) + 6px)}
+.consigliate{list-style:decimal;padding-inline-start:1.4em;display:grid;gap:var(--av-3);font-weight:600}
+.dati{display:grid}
+.dati>div{padding:var(--av-3) 0;border-top:1px solid var(--av-linea)}
+.dati>.numero-schermata{padding-top:var(--av-4);border-top:0}
+.dati>.numero-schermata dt{font-weight:700;color:var(--av-titolo)}
+.dati dt{font-size:var(--av-t-xs);color:var(--av-testo-2)}
+.dati dd{font-weight:600;overflow-wrap:anywhere}
+.modulo-regia{max-width:520px}
+.link{font-family:ui-monospace,monospace}
+.codice input{font:700 1.5rem/1.2 var(--av-titoli);letter-spacing:.12em;text-align:center;text-transform:uppercase;min-height:64px}
+
+/* ---------- 9. Movimento, interazione e accessibilità ---------- */
+/* Riccardo, 10/12: «si riesce ad animare e rendere piu interattivo?». Tutto si ferma con «riduci movimento»; niente gira all'infinito;
+   un solo bagliore per schermata, nella lastra; senza JavaScript la pagina è identica, solo ferma. */
+
+/* le vertebre del risultato sono link al loro spunto: tutta la riga si tocca */
+.area-link{color:inherit;text-decoration:none}
+.area-link::before{content:"";position:absolute;inset:0;z-index:2;border-radius:12px}
+.area:has(.area-link){cursor:pointer}
+.area:has(.area-link)::before{content:"";position:absolute;right:var(--av-3);top:50%;width:9px;height:9px;translate:0 -50%;rotate:45deg;border-top:2px solid var(--rx-schermo-fioco);border-right:2px solid var(--rx-schermo-fioco)}
+.area-link:focus-visible{outline-color:transparent}
+.area:has(.area-link:focus-visible){outline:3px solid var(--rx-luce);outline-offset:-1px}
+@media (hover:hover) and (pointer:fine){.area:has(.area-link):hover{background:var(--rx-schermo-scelto)}}
+/* lo spunto raggiunto da una vertebra: un attimo di luce sul bordo */
+.spunto:target{scroll-margin-top:var(--av-5);border-radius:var(--av-r-campo);outline:2px solid var(--av-azione);outline-offset:6px}
+
+/* la pressione: il bottone si abbassa e la luce risponde */
+body[data-registro="negozio"] .av-btn:active,button.av-scelta:active{transform:translateY(1px) scale(.98)}
+body[data-registro="negozio"] .av-btn--primario:active{background:var(--av-azione-giu);border-color:var(--av-azione-giu);box-shadow:inset 0 2px 0 rgb(0 0 0/.18)}
+button.av-scelta.acceso{border-color:var(--av-azione)!important;border-width:2px;background:var(--av-scelto)}
+button.av-scelta.acceso::before{background:var(--av-azione);box-shadow:0 0 0 4px var(--av-scelto),0 0 0 5px var(--av-azione)}
+
+/* doppio tocco (collaudo 10/12, secondo giro): appena arrivata la pagina non accetta tocchi e lo fa vedere. Risposte, campi e bottoni
+   restano più chiari e non rispondono alla pressione finché radiografia.js toglie .rx-attesa (600 ms dall'arrivo, al massimo 1 s dal tocco
+   che l'ha aperta). Dopo il primo invio (.rx-partita) la pagina resta ferma, senza cambiare aspetto. La tastiera funziona sempre */
+:is(.rx-attesa,.rx-partita) body[data-registro="negozio"] .av-app{pointer-events:none}
+.rx-attesa body[data-registro="negozio"] :is(.scelte,.se-altro,.av-campo,.non-so,.orari,.av-basso,.av-testa-riga>.av-btn,main .av-btn){opacity:.45}
+@media (prefers-reduced-motion:no-preference){
+  body[data-registro="negozio"] :is(.scelte,.se-altro,.av-campo,.non-so,.orari,.av-basso,.av-testa-riga>.av-btn,main .av-btn){transition:opacity var(--av-svelto) var(--av-esce),background-color var(--av-svelto),border-color var(--av-svelto),transform var(--av-svelto) var(--av-esce)}
+}
+
+@keyframes rx-accende{from{background-color:var(--rx-schermo-spento);border-color:var(--rx-schermo-bordo);box-shadow:none}}
+@keyframes rx-scansione{from{translate:0 0;opacity:1}to{translate:0 var(--rx-corsa,600px);opacity:0}}
+@keyframes rx-cifra{from{color:var(--av-bordo)}}
+@keyframes rx-spia{from{scale:0}}
+@keyframes rx-illumina{0%,40%{outline-color:var(--av-azione);background:var(--av-scelto)}to{outline-color:transparent;background:transparent}}
+@keyframes rx-entra{from{opacity:0;translate:24px 0}}
+.lastra::after{content:"";position:absolute;left:0;right:0;top:0;height:2px;z-index:2;background:var(--rx-luce);box-shadow:0 0 12px 2px var(--rx-alone);opacity:0;pointer-events:none}
+
+@media (prefers-reduced-motion:no-preference){
+  /* fra una domanda e l'altra la lastra resta allo stesso posto e la domanda nuova entra da destra (dopo il tocco che l'ha chiamata).
+     I passaggi fra documenti (view transition) li abbiamo provati: nei browser di prova si interrompono con un errore, quindi per ora no */
+  body[data-registro="negozio"] :is(.schermata-domanda,.schermata-spunto){animation:rx-entra var(--av-normale) var(--av-esce) both}
+  html{scroll-behavior:smooth}
+  /* arrivando su «Ecco cosa vedo» e sul risultato: una scansione sulla lastra, l'area che si accende, la spia dello stato, le cifre */
+  body:has(.schermata-spunto,.risultato) .lastra::after{--rx-corsa:340px;animation:rx-scansione 520ms var(--av-esce) 1 both}
+  body:has(.risultato) .lastra::after{--rx-corsa:420px}
+  body:has(.schermata-spunto) .area[aria-current] .osso{animation:rx-accende var(--av-normale) var(--av-esce) 180ms both}
+  .risultato .area .osso{animation:rx-accende var(--av-normale) var(--av-esce) both}
+  .risultato .area:nth-child(2) .osso{animation-delay:70ms}.risultato .area:nth-child(3) .osso{animation-delay:140ms}
+  .risultato .area:nth-child(4) .osso{animation-delay:210ms}.risultato .area:nth-child(5) .osso{animation-delay:280ms}
+  .schermata-spunto .spunto-area .av-stato::before{animation:rx-spia var(--av-normale) var(--av-esce) 300ms both}
+  .schermata-spunto .cifra{animation:rx-cifra 360ms var(--av-esce) 360ms both}
+  .spunto:target{animation:rx-illumina 1400ms var(--av-esce) both}
+  /* «Come ho fatto i conti» si apre scorrendo, dove il browser lo sa fare */
+  :root{interpolate-size:allow-keywords}
+  .come-conti::details-content{block-size:0;overflow:clip;transition:block-size var(--av-normale) var(--av-esce),content-visibility var(--av-normale) allow-discrete}
+  .come-conti[open]::details-content{block-size:auto}
+}
+@media (prefers-reduced-motion:reduce){button.av-scelta{transition:none}}
+/* più contrasto o meno trasparenza: niente griglia né bagliore */
+@media (prefers-contrast:more){.lastra{background-image:none}.area .osso{box-shadow:none!important}.lastra::after{display:none}}
+@media (prefers-reduced-transparency:reduce){.lastra{background-image:none}}
+@media (forced-colors:active){.osso,.barra i,.spia,.avanzamento i,.area-stato::before,button.av-scelta::before{forced-color-adjust:none}.lastra{border:1px solid CanvasText}}

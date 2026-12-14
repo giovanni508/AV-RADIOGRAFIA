@@ -1,0 +1,440 @@
+// Le pagine del lead: telefono a 390 px, registro chiaro, una domanda per schermata (v2). Funzionano senza JavaScript.
+// Il markup ha classi e attributi stabili per chi ridisegna lo stile: l'elenco è in docs/markup-v2.md.
+import {
+  AREE, domanda as laDomanda, DOMANDE, ELENCO_AREE, FASCE, indirizzo, MASSIMO_DOMANDE, PASSI, passoVicino, VECCHIA,
+  NESSUNA, type Area, type Domanda, type Errori, type NomeDomanda, type Passo, type Risposte,
+} from './domande.ts';
+import { html, Html } from './html.ts';
+import { aspettoAttuale, avviso, guscio, icona, segniCampo, sottoCampo, type NomeIcona } from './pezzi.ts';
+import { finita, type Radiografia } from './radiografie.ts';
+import {
+  calcola, chiaveOrario, decimale, esatto, giornoBreve, intero, manca, MINUTI_CALL, ora, orarioBreve, quando, testoGiorni,
+  type Conti,
+} from './regole.ts';
+import { areaPriorita, MANCANO, notaArea, righeCall, spuntiArea, spuntiForti, statoArea, STATI, type StatoArea } from './spunti.ts';
+
+// Testata chiara (stile «LED chiaro», 10/12/2026): «Indietro» a sinistra, il marchio Abbigliamento Vincente a destra.
+const MARCHIO = html`<picture class="marchio-cornice"><source media="(max-width: 374px)" srcset="/logo/segno-su-chiaro.svg" width="36" height="32"><img class="marchio" src="/logo/orizzontale-su-chiaro.svg" alt="Abbigliamento Vincente" width="180" height="56"></picture>`;
+
+function testa(dentro: Html | false, indietro: string | null = null): Html {
+  return html`<header class="av-testa">
+<div class="av-testa-riga">${indietro !== null && html`<a class="av-btn indietro" href="${indietro}">${icona('indietro')}Indietro</a>`}${MARCHIO}</div>
+${dentro}
+</header>`;
+}
+
+/**
+ * In fondo alle pagine lunghe: chi c'è dietro lo strumento, senza pubblicità, col titolare del trattamento (contenuti/titolare.txt)
+ * e il link all'informativa. Senza titolare configurato si dice, invece di inventarlo.
+ */
+function firma(): Html {
+  const a = aspettoAttuale();
+  // Una riga sola di testo piccolo, senza il segno (il marchio è già in testata): così l'apertura resta dentro 390×844 (criterio 15).
+  return html`<footer class="firma"><p>Radiografia è uno strumento di <b>Abbigliamento Vincente</b>, ${a.titolare === null ? 'titolare del trattamento non ancora indicato' : html`marchio di ${a.titolare}`}. <a href="/privacy">Informativa privacy</a></p></footer>`;
+}
+
+// ---------- la lastra: lo schermo su cui si accendono le 5 aree ----------
+export type Lettura = 'pronta' | 'leggo' | 'vista' | 'ok';
+/**
+ * La riga di lettura (spia + parola, come «Letto il…» dello stile LED) e, sotto, le 5 aree.
+ * `passo`: dove si è nel percorso, per la barra a segmenti (solo decorativa: la frase dice già dove si è).
+ */
+export function lastra(lettura: Lettura, sinistra: string, destra: string, aree: Html, passo: Passo | null = null, nome = 'La radiografia del tuo negozio'): Html {
+  const i = passo === null ? -1 : PASSI.findIndex((x) => indirizzo(x) === indirizzo(passo));
+  return html`<section class="lastra" data-lettura="${lettura}" aria-label="${nome}">
+<p class="lettura"><span><span class="spia" aria-hidden="true"></span>${sinistra}</span><span>${destra}</span></p>
+${i >= 0 && html`<div class="avanzamento" aria-hidden="true">${PASSI.map((_, k) => html`<i${k < i ? new Html(' class="fatto"') : k === i ? new Html(' class="qui"') : ''}></i>`)}</div>`}
+${aree}
+</section>`;
+}
+export const fatte = (r: Risposte, c: Conti) => ELENCO_AREE.filter((a) => statoArea(a, r, c) !== null).length;
+const ARTICOLO: Record<Area, string> = { vendite: 'le vendite', magazzino: 'il magazzino', nuovi: 'i clienti nuovi', tornano: 'i clienti che tornano', numeri: 'i numeri' };
+
+// ---------- i numeri dentro gli spunti: si accendono come un display ----------
+const CIFRA = /(fra circa [\d.]+ e [\d.]+ €|fino a circa [\d.]+ €|più di circa [\d.]+ €|circa [\d.]+ €|meno di 100 €|fra [\d.]+ e [\d.]+ giorni|fino a [\d.]+ giorn[oi]|più di [\d.]+ giorn[oi]|circa [\d.]+ giorn[oi]|meno di un giorno|[\d.]+ occasioni|più di [\d.]+ €)/giu;
+/** Il testo dello spunto con i numeri in grassetto «da display». Il testo resta quello: cambia solo come si vede. */
+export function testoSpunto(testo: string): Html {
+  const pezzi = testo.split(CIFRA);
+  return html`${pezzi.map((t, k) => (k % 2 === 1 ? html`<b class="cifra">${t}</b>` : html`${t}`))}`;
+}
+
+/** Barre a segmenti sotto lo spunto del magazzino: pieno = sicuro, contorno = fin dove può arrivare. Decorative: i numeri sono nel testo. */
+function barreMagazzino(c: Conti, giorni = true): Html | false {
+  if (c.merce.tipo !== 'ok') return false;
+  const m = c.merce;
+  const seg = (n: number, pieni: number, forse: number) =>
+    html`${Array.from({ length: n }, (_, k) => html`<i${k < pieni ? new Html(' class="si"') : k < pieni + forse ? new Html(' class="forse"') : ''}></i>`)}`;
+  const da = m.daPct ?? 0;
+  const a = m.aPct ?? 100;
+  const merce = html`<div class="barra" aria-hidden="true">${seg(20, Math.round(da / 5), Math.round((a - da) / 5))}</div>
+<p class="scala" aria-hidden="true"><span>0 €</span><span>${esatto(m.merceCent)} di merce</span></p>`;
+  const r = c.rientro;
+  if (!giorni || r.tipo !== 'ok' || r.a === null || r.a < 1) return merce;
+  const fine = Math.max(10, Math.ceil(r.a / 10) * 10);
+  const passo = Math.max(1, Math.ceil(fine / 15)); // al massimo 15 segmenti: a 390 px restano leggibili
+  const n = Math.ceil(fine / passo);
+  const pieni = Math.round((r.da ?? 0) / passo);
+  return html`${merce}<div class="barra" aria-hidden="true">${seg(n, pieni, Math.max(1, Math.round(r.a / passo) - pieni))}</div>
+<p class="scala" aria-hidden="true"><span>0</span><span>${fine} giorni</span></p>`;
+}
+
+// ---------- le 5 aree ----------
+const STILE_STATO: Record<StatoArea, { classe: string; icona: NomeIcona; osso: NomeIcona }> = {
+  'subito': { classe: 'av-stato--errore', icona: 'errore', osso: 'esclamativo' },
+  'approfondire': { classe: 'av-stato--attesa', icona: 'lente', osso: 'lente' },
+  forza: { classe: 'av-stato--ok', icona: 'ok', osso: 'ok' },
+  'scoprire': { classe: '', icona: 'domanda', osso: 'puntoDomanda' },
+};
+/** Lo stato sempre con la sua scritta, mai solo il colore. */
+export const statoScritto = (s: StatoArea) =>
+  html`<span class="area-stato av-stato ${STILE_STATO[s].classe}">${icona(STILE_STATO[s].icona)}${STATI[s]}</span>`;
+
+/**
+ * La mappa delle 5 aree. `corrente`: l'area della schermata («ora» mentre si risponde, col suo stato su «Ecco cosa vedo»).
+ * Le aree finite mostrano lo stato; quelle non ancora fatte («spento») non mostrano niente a vista.
+ */
+export function mappaAree(r: Risposte, o: { corrente?: Area | null; ecco?: boolean; priorita?: boolean; nota?: string; c?: Conti; ancore?: ReadonlySet<Area> } = {}): Html {
+  const c = o.c ?? calcola(r);
+  const p = o.priorita === true ? areaPriorita(r.priorita) : null;
+  const dati = ELENCO_AREE.map((a) => {
+    const qui = a === o.corrente;
+    const st = qui && o.ecco !== true ? null : statoArea(a, r, c);
+    return { a, qui, st, dato: qui && st === null ? 'ora' : (st ?? 'spento') };
+  });
+  // Il midollo della spina è acceso fino all'ultima area accesa (data-fin = indice, «no» se nessuna).
+  const ultima = dati.findLastIndex((x) => x.dato !== 'spento');
+  return html`<ol class="aree" aria-label="Le 5 aree del negozio" data-fin="${ultima < 0 ? 'no' : String(ultima)}">
+${dati.map(({ a, qui, st, dato }) => html`<li class="area" data-area="${a}" data-stato="${dato}"${qui && new Html(' aria-current="step"')}${a === p && new Html(' data-priorita="si"')}>
+<span class="osso" aria-hidden="true">${st !== null && icona(STILE_STATO[st].osso)}</span>
+<span class="area-testi">${o.ancore?.has(a) === true ? html`<a class="area-nome area-link" href="#spunto-${a}">${AREE[a]}</a>` : html`<span class="area-nome">${AREE[a]}</span>`}
+${st !== null ? html`<span class="area-stato">${STATI[st]}</span>` : qui ? html`<span class="area-stato">Adesso</span>` : html`<span class="area-stato av-solo-voce">ancora da fare</span>`}
+${a === p && html`<span class="area-priorita">${icona('bandiera')}<span class="pri-testo">La tua priorità</span></span>`}</span>
+</li>`)}
+</ol>
+${o.nota !== undefined && html`<p class="aree-nota">${o.nota}</p>`}`;
+}
+
+// ---------- apertura ----------
+/** Oltre questa lunghezza il nome del negozio nel titolo dell'apertura si scrive più piccolo, così la schermata sta in 390×844. */
+const NOME_LUNGO = 32;
+/** `g` = radiografia già nata (link personale, o /r/nuova già iniziata); altrimenti `nuovo` è il gettone che nascerà con «Inizia». */
+export function paginaApertura(a: { base: string; g: Radiografia } | { nuovo: string; nascosti?: readonly [string, string][] }): Html {
+  // Chi ha già finito (link riaperto, /inizio) torna alla sua radiografia, non a ricominciare (collaudo del 10/12/2026).
+  const inizia = 'g' in a
+    ? finita(a.g)
+      ? html`<a class="av-btn av-btn--primario av-btn--grande" href="${a.base}/risultato">Rivedi la tua radiografia</a>`
+      : html`<a class="av-btn av-btn--primario av-btn--grande" href="${a.base}/tipo">Inizia la radiografia</a>`
+    : html`<form method="post" action="/r/nuova" class="av-fila"><input type="hidden" name="gettone" value="${a.nuovo}">${(a.nascosti ?? []).map(([n, v]) => html`<input type="hidden" name="${n}" value="${v}">`)}
+<button class="av-btn av-btn--primario av-btn--grande" data-attesa="Un momento…">Inizia la radiografia</button></form>`;
+  const negozio = 'g' in a ? a.g.negozio : null;
+  const r = 'g' in a ? a.g.risposte : NESSUNA;
+  const accese = fatte(r, calcola(r));
+  return guscio('Radiografia del tuo negozio', html`<div class="av-app">
+${testa(html`<h1${negozio !== null && negozio.length > NOME_LUNGO && new Html(' class="nome-lungo"')}>${negozio === null ? 'La radiografia del tuo negozio' : `La radiografia di ${negozio}`}</h1>`)}
+<main class="av-corpo av-pila apertura">
+${lastra(accese === 0 ? 'pronta' : 'vista', accese === 0 ? 'Pronta' : 'Già iniziata', `${accese} di 5 aree`, mappaAree(r, { nota: 'Si accendono una alla volta, mentre rispondi.' }))}
+<p>Al massimo ${MASSIMO_DOMANDE} domande, una alla volta: circa 3 minuti. Conti fatti solo con i numeri che scrivi tu. Se un numero non lo sai, premi «Non lo so»: va bene lo stesso.</p>
+${firma()}
+</main>
+<div class="av-basso av-basso--azione">${inizia}</div>
+</div>`, 'negozio');
+}
+
+const dove = (base: string, p: Passo | null) => (p === null ? `${base}/inizio` : `${base}/${indirizzo(p)}`);
+
+// ---------- una domanda ----------
+function campi(d: Domanda, v: URLSearchParams, errori: Errori, primo: string | undefined): Html {
+  const titolo = html`<h1 class="d">${d.testo}</h1>`;
+  const perche = html`<p class="perche"><b>Perché te lo chiedo:</b> ${d.perche}</p>`;
+  const err = errori[d.nome];
+
+  if (d.tipo === 'numero') {
+    const nonSo = d.nonSo && v.get(`${d.nome}NonSo`) === '1';
+    return html`<fieldset class="domanda" data-tipo="numero">
+<legend>${titolo}</legend>
+${perche}
+<div class="av-campo numero"><label for="${d.nome}">${d.etichetta}</label>
+<input id="${d.nome}" name="${d.nome}" type="text" inputmode="${d.tastiera}" maxlength="20" autocomplete="off" value="${nonSo ? '' : (v.get(d.nome) ?? '')}"${segniCampo(errori, primo, d.nome, true)}>
+${sottoCampo(errori, d.nome, d.aiuto)}</div>
+${d.nonSo && html`<label class="av-scelta non-so"><input type="checkbox" name="${d.nome}NonSo" value="1"${nonSo && new Html(' checked')}>Non lo so</label>`}
+</fieldset>`;
+  }
+
+  const fuoco = (i: number) => d.nome === primo && i === 0 && new Html(' autofocus');
+  const testa_ = html`<legend>${titolo}</legend>
+${perche}
+${d.tipo === 'piu' && html`<p class="av-aiuto">${d.aiuto}</p>`}
+${err !== undefined && html`<span class="av-err" id="${d.nome}-err">${icona('errore')}${err}</span>`}`;
+  const attributi = html` data-tipo="${d.tipo}"${err !== undefined && html` aria-describedby="${d.nome}-err"`}`;
+
+  if (d.tipo === 'piu') {
+    const scelti = new Set(v.getAll(d.nome));
+    return html`<fieldset class="domanda"${attributi}>
+${testa_}
+<div class="scelte">
+${Object.entries(d.scelte).map(([k, testo], i) => html`<label class="av-scelta"><input type="checkbox" name="${d.nome}" value="${k}"${scelti.has(k) && new Html(' checked')}${fuoco(i)}>${testo}</label>`)}
+</div>
+</fieldset>`;
+  }
+
+  // Scelta singola: ogni risposta è un bottone del modulo, un tocco salva e passa avanti, anche senza JavaScript.
+  // «Altro» chiede prima il testo: il campo compare dopo averlo toccato, col suo «Avanti» per primo (così Invio salva «Altro»).
+  const scelta = v.get(d.nome);
+  const altro = d.altro !== undefined && (scelta === 'altro' || errori[d.altro.nome] !== undefined) ? d.altro : null;
+  // Col campo chiuso, «Altro» non salva niente: apre il campo con un GET (…/tipo?tipo=altro), così Indietro del browser ci torna.
+  const apreAltro = (k: string) => d.altro !== undefined && altro === null && k === 'altro';
+  return html`<fieldset class="domanda"${attributi}>
+${testa_}
+${altro !== null && html`<div class="av-campo se-altro"><label for="${altro.nome}">${altro.etichetta}</label>
+<input id="${altro.nome}" name="${altro.nome}" type="text" maxlength="${altro.massimo}" autocomplete="off" value="${v.get(altro.nome) ?? ''}"${segniCampo(errori, primo, altro.nome, false)}${primo === undefined && new Html(' autofocus')}>
+${sottoCampo(errori, altro.nome, '')}
+<button class="av-btn av-btn--primario scelta-altro" name="${d.nome}" value="altro" data-attesa="Salvo…">Avanti${icona('avanti')}</button></div>`}
+<div class="scelte">
+${Object.entries(d.scelte).map(([k, testo], i) => html`<button class="av-scelta scelta" name="${d.nome}" value="${k}" aria-pressed="${k === scelta ? 'true' : 'false'}"${apreAltro(k) && new Html(' formmethod="get"')}${fuoco(i)}>${testo}</button>`)}
+</div>
+</fieldset>`;
+}
+
+/** Un errore si mostra accanto al campo, che prende il fuoco: con una domanda sola non serve un avviso in cima (e così sta in 390×844). */
+export function paginaDomanda(base: string, g: Radiografia, nome: NomeDomanda, v: URLSearchParams, errori: Errori): Html {
+  const d = laDomanda(nome);
+  const ordine = d.tipo === 'una' && d.altro ? [d.nome, d.altro.nome] : [d.nome];
+  const primo = ordine.find((x) => Object.hasOwn(errori, x));
+  const passo: Passo = { tipo: 'domanda', nome };
+  const corrente = d.blocco === 'negozio' || d.blocco === 'priorita' ? null : d.blocco;
+  const bottoni = d.tipo === 'una'; // le risposte sono già bottoni: «Avanti» serve solo a numeri e scelte multiple
+  // «domanda 2 di 4» dentro il gruppo: il negozio e la priorità (1a-1c e 8) fanno un gruppo solo.
+  const gruppo = DOMANDE.filter((x) => (corrente === null ? x.blocco === 'negozio' || x.blocco === 'priorita' : x.blocco === corrente));
+  const dove_ = `domanda ${gruppo.findIndex((x) => x.nome === nome) + 1} di ${gruppo.length}`;
+  const indietro = dove(base, passoVicino(passo, g.risposte, -1));
+  return guscio(`${primo ? 'Da correggere: ' : ''}${d.testo}`, html`<div class="av-app">
+${testa(lastra('leggo', corrente === null ? 'Prima conosco il negozio' : `Leggo ${ARTICOLO[corrente]}`, dove_, mappaAree(g.risposte, { corrente, priorita: true }), passo), indietro)}
+<main class="av-corpo av-pila schermata-domanda" data-domanda="${nome}">
+<form id="f" method="post" action="${base}/${nome}" class="av-pila domande" autocomplete="off">
+${campi(d, v, errori, primo)}
+</form>
+</main>
+${!bottoni && html`<div class="av-basso av-basso--azione">
+<button class="av-btn av-btn--primario" form="f" data-attesa="Salvo…">Avanti</button>
+</div>`}
+</div>`, 'negozio');
+}
+
+// ---------- «Ecco cosa vedo», dopo ogni area ----------
+export function paginaEcco(base: string, g: Radiografia, area: Area): Html {
+  const c = calcola(g.risposte);
+  const st = statoArea(area, g.risposte, c);
+  if (st === null) throw new Error(`Area ${area} non ancora finita`);
+  const spunti = spuntiArea(area, g.risposte, c);
+  const nota = notaArea(area, spunti);
+  const passo: Passo = { tipo: 'ecco', area };
+  const dopo = passoVicino(passo, g.risposte, 1);
+  // Dopo l'ultima area: il risultato, oppure (da /r/nuova) prima i dati col consenso.
+  const continua = dopo !== null ? { via: `${base}/${indirizzo(dopo)}`, testo: 'Continua' }
+    : finita(g) ? { via: `${base}/risultato`, testo: 'Vedi la tua radiografia' } : { via: `${base}/dati`, testo: 'Continua' };
+  return guscio(`Ecco cosa vedo: ${AREE[area]}`, html`<div class="av-app">
+${testa(lastra('vista', 'Secondo le tue risposte', `${fatte(g.risposte, c)} di 5 aree`, mappaAree(g.risposte, { corrente: area, ecco: true, priorita: true, c }), passo), dove(base, passoVicino(passo, g.risposte, -1)))}
+<main class="av-corpo av-pila schermata-spunto" data-area="${area}" data-stato="${st}">
+<h1>Ecco cosa vedo</h1>
+<p class="spunto-area"><b>${AREE[area]}</b> ${statoScritto(st)}</p>
+${spunti.length === 0
+    ? html`<p class="spunti-vuoto">${MANCANO}</p>`
+    : html`<ul class="spunti">${spunti.map((s) => html`<li class="spunto" data-spunto="${s.id}">${testoSpunto(s.testo)}${s.id.startsWith('M1') && barreMagazzino(c, false)}</li>`)}</ul>`}
+${nota !== null && html`<p class="nota">${nota}</p>`}
+<p class="av-fonte">Conti fatti solo con i numeri che hai scritto tu, nessuna media di settore.</p>
+</main>
+<div class="av-basso av-basso--azione">
+<a class="av-btn av-btn--primario" href="${continua.via}">${continua.testo}</a>
+</div>
+</div>`, 'negozio');
+}
+
+// ---------- dati di contatto, solo /r/nuova ----------
+export function paginaDati(base: string, v: URLSearchParams, errori: Errori): Html {
+  const a = aspettoAttuale();
+  const ordine = ['nome', 'negozio', 'citta', 'telefono', 'consenso'];
+  const primo = ordine.find((c) => Object.hasOwn(errori, c));
+  const campo = (nome: string, etichetta: string, massimo: number, extra: Html, aiuto = '') => html`<div class="av-campo"><label for="${nome}">${etichetta}</label>
+<input id="${nome}" name="${nome}" type="text" maxlength="${massimo}" value="${v.get(nome) ?? ''}"${extra}${segniCampo(errori, primo, nome, aiuto !== '')}>
+${sottoCampo(errori, nome, aiuto)}</div>`;
+  return guscio(`${primo ? 'Da correggere: ' : ''}I tuoi dati`, html`<div class="av-app">
+${testa(html`<h1>I tuoi dati</h1><p>Servono per prenotare la call con un consulente.</p>`, `${base}/ecco-numeri`)}
+<main class="av-corpo av-pila">
+${primo !== undefined && avviso('errore', 'Non ho salvato i tuoi dati', 'Guarda i campi segnati qui sotto.')}
+<form id="f" method="post" action="${base}/dati" class="av-pila domande">
+${campo('nome', 'Il tuo nome', 80, html` autocomplete="name"`)}
+${campo('negozio', 'Nome del negozio', 80, html` autocomplete="organization"`)}
+${campo('citta', 'Città', 60, html` autocomplete="address-level2"`)}
+${campo('telefono', 'Telefono', 20, html` inputmode="tel" autocomplete="tel"`, 'Solo cifre, spazi e il + davanti. Da 8 a 16 cifre.')}
+<div class="av-campo">
+<label class="av-scelta"><input type="checkbox" name="consenso" value="1"${v.get('consenso') === '1' && new Html(' checked')}${errori['consenso'] !== undefined && html` aria-invalid="true" aria-describedby="consenso-err"`}${primo === 'consenso' && new Html(' autofocus')}><span>${a.consenso ?? html`Ho letto l’<a href="/privacy" target="_blank">informativa privacy</a> e chiedo di essere ricontattato per la call gratuita.`}</span></label>
+${sottoCampo(errori, 'consenso', '')}
+<details class="informativa"><summary>Leggi l’informativa qui</summary>${a.informativa ?? html`<p>L’informativa non è ancora configurata (contenuti/informativa.md).</p>`}</details>
+</div>
+<div class="trappola" aria-hidden="true"><label for="sito_web">Non scrivere qui</label><input id="sito_web" name="sito_web" type="text" tabindex="-1" autocomplete="off" value=""></div>
+</form>
+</main>
+<div class="av-basso av-basso--azione">
+<button class="av-btn av-btn--primario" form="f" data-attesa="Salvo…">Vedi la tua radiografia</button>
+</div>
+</div>`, 'negozio');
+}
+
+// ---------- «Come ho fatto i conti» ----------
+const nonLoSo = (cose: string[]) => html`<span class="av-manca">Non lo so: ${manca(cose)}.</span>`;
+const vendite = (n: number) => (n === 1 ? '1 vendita' : `${intero(n)} vendite`);
+
+/** Tutte le formule coi numeri del lead, in un solo posto. Le stesse nella Regia. */
+export function comeHoFattoIConti(g: Radiografia, c: Conti = calcola(g.risposte)): Html {
+  const riga = (titolo: string, corpo: Html | string) => html`<div><dt>${titolo}</dt><dd>${corpo}</dd></div>`;
+  const i = c.incasso;
+  const incasso = i.tipo === 'manca'
+    ? nonLoSo(i.manca)
+    : html`${esatto(i.scontrinoCent)} a scontrino × ${vendite(i.vendite)} al giorno × ${i.giorni} giorni × 52 settimane ÷ 12 mesi = ${esatto(i.meseCent)} al mese.
+${i.torna === true && ` Torna con quello che hai indicato (${FASCE[i.fascia ?? 'non_dico'].testo}): è fra il minimo della fascia × 0,8 e il massimo × 1,2.`}${i.torna === false && ` Non torna con quello che hai indicato (${FASCE[i.fascia ?? 'non_dico'].testo}): è fuori dal minimo della fascia × 0,8 e dal massimo × 1,2.`}`;
+  const v = c.vendita;
+  const m = c.merce;
+  const merce = m.tipo === 'manca'
+    ? nonLoSo(m.manca)
+    : `${[{ p: m.daPct, c: m.daCent }, { p: m.aPct, c: m.aCent }].flatMap(({ p, c: x }) => (p === null || x === null ? [] : [`${esatto(m.merceCent)} di merce × ${p}% = ${esatto(x)}`])).join('; ')}. Quota di stagioni passate che hai scelto: ${VECCHIA[m.quota]}.`;
+  const ri = c.rientro;
+  const rientro = ri.tipo === 'manca'
+    ? nonLoSo(ri.manca)
+    : `${[{ x: ri.daCent, d: ri.da }, { x: ri.aCent, d: ri.a }].flatMap(({ x, d }) => (x === null || d === null ? [] : [`${esatto(x)} ÷ ${esatto(ri.giornoCent)} al giorno = ${decimale(d)} giorni`])).join('; ')}. Arrotondati: ${testoGiorni(ri.da, ri.a) ?? 'meno di un giorno'}.`;
+  return html`<details class="come-conti"><summary>Come ho fatto i conti</summary>
+<dl class="conti">
+${riga('Il tuo incasso, ricostruito', incasso)}
+${riga('Una vendita in più al giorno', v.tipo === 'manca' ? nonLoSo(v.manca) : `${esatto(v.scontrinoCent)} a scontrino × ${v.giorni} giorni × 52 settimane = ${esatto(v.annoCent)} di incasso in un anno.`)}
+${riga('5 € in più a ogni cliente', c.cinque.tipo === 'manca' ? nonLoSo(c.cinque.manca) : `5 € × ${vendite(c.cinque.vendite)} al giorno × ${c.cinque.giorni} giorni × 52 settimane = ${esatto(c.cinque.annoCent)} in un anno.`)}
+${riga('Incasso di un giorno', c.giorno.tipo === 'manca' ? nonLoSo(c.giorno.manca) : `${esatto(c.giorno.scontrinoCent)} a scontrino × ${vendite(c.giorno.vendite)} = ${esatto(c.giorno.giornoCent)}.`)}
+${riga('Soldi fermi in merce di stagioni passate', merce)}
+${riga('Giorni d’incasso per rientrarne', rientro)}
+${riga('I clienti nei contatti', c.contatti === null ? html`<span class="av-manca">Non lo so: ${g.risposte.contatti === null ? manca(['la risposta sui contatti']) : g.risposte.contatti === 'no' ? 'non hai i contatti dei clienti' : 'il numero non l’hai scritto'}.</span>` : `${intero(c.contatti)} clienti × 12 messaggi l’anno = ${intero(c.contatti * 12)} occasioni.`)}
+</dl>
+${fonteConti(g)}
+</details>`;
+}
+
+export const fonteConti = (g: Radiografia) =>
+  html`<p class="av-fonte">Conti fatti solo con le risposte date in questa radiografia${g.aggiornataMs !== null && `, l’ultima il ${quando(g.aggiornataMs)}`}, ora di Roma. Nessuna media di settore. Euro arrotondati alle centinaia, giorni all’intero.</p>`;
+
+// ---------- «La tua radiografia» ----------
+function prenota(base: string, g: Radiografia, dove: 'alto' | 'basso'): Html {
+  return html`<section class="prenota" data-dove="${dove}" aria-label="${dove === 'alto' ? 'Prenota la call' : 'Prenota la call, in fondo'}">
+${g.prenotazione
+    ? html`<p><span class="av-stato av-stato--ok">${icona('calendario')}Call prenotata</span> ${orarioBreve(g.prenotazione.inizio)}</p>
+<a class="av-btn prenota-btn" href="${base}/prenota">${icona('calendario')}Cambia orario</a>`
+    : html`${dove === 'alto' && html`<p>Il quadro c’è già. Come intervenire, area per area, lo vediamo insieme in ${MINUTI_CALL} minuti.</p>`}
+<a class="av-btn av-btn--primario av-btn--grande prenota-btn" href="${base}/prenota">${icona('calendario')}Prenota la call</a>
+<p class="av-aiuto">${MINUTI_CALL} minuti, gratuita. Guardiamo insieme la tua radiografia.</p>`}
+</section>`;
+}
+
+export function paginaRisultato(base: string, g: Radiografia): Html {
+  const c = calcola(g.risposte);
+  const titolo = g.negozio === null ? 'La radiografia del tuo negozio' : `La radiografia di ${g.negozio}`;
+  const forti = spuntiForti(g.risposte, c);
+  // Ogni vertebra con uno spunto qui sotto è un link vero al suo spunto (il primo di quell'area): funziona anche senza JavaScript.
+  const ancore = new Set(forti.map((s) => s.area));
+  const primi = new Set(ancore);
+  return guscio('La tua radiografia', html`<div class="av-app">
+${testa(html`<h1>${titolo}</h1>`)}
+<main class="av-corpo av-pila risultato">
+<div class="fermo">
+<section class="mappa" aria-label="Le 5 aree">${lastra('ok', 'Completa, secondo le tue risposte', g.aggiornataMs === null ? '5 di 5 aree' : quando(g.aggiornataMs).split(' ')[0] ?? '', mappaAree(g.risposte, { priorita: true, c, ancore }))}</section>
+${prenota(base, g, 'alto')}
+</div>
+<div class="scorre">
+<section class="spunti-forti" aria-labelledby="t-spunti"><h2 id="t-spunti">Ecco cosa vedo</h2>
+<ol class="spunti">${forti.map((s) => html`<li class="spunto"${primi.delete(s.area) && html` id="spunto-${s.area}"`} data-spunto="${s.id}" data-area="${s.area}"><span class="spunto-dove">${AREE[s.area]} ${statoScritto(statoArea(s.area, g.risposte, c) ?? 'scoprire')}</span><span class="spunto-testo">${testoSpunto(s.testo)}</span>${s.id.startsWith('M1') && barreMagazzino(c)}</li>`)}</ol>
+${forti.some((s) => s.area === 'vendite') && html`<p class="nota">È incasso, non guadagno.</p>`}
+</section>
+<section class="in-call" aria-labelledby="t-call"><h2 id="t-call">Cosa vediamo insieme in call</h2>
+<ul class="righe-call">${righeCall(g.risposte, c).map((x) => html`<li${x.area !== null && html` data-area="${x.area}" data-stato="${statoArea(x.area, g.risposte, c) ?? 'spento'}"`}>${x.area !== null && html`<b>${AREE[x.area]}</b>`}${x.testo}</li>`)}</ul>
+</section>
+${prenota(base, g, 'basso')}
+${comeHoFattoIConti(g, c)}
+${firma()}
+</div>
+</main>
+</div>`, 'negozio');
+}
+
+// ---------- prenotazione ----------
+/** Gli ultimi tre solo con GoHighLevel acceso (10/12/2026): il calendario non risponde, la prenotazione non è passata, link senza contatto. */
+export type MessaggioPrenota = 'preso' | 'manca' | 'scaduto' | 'ghl-orari' | 'ghl-prenota' | 'senza-contatto' | null;
+
+export function paginaPrenota(base: string, g: Radiografia, liberi: Temporal.PlainDateTime[], messaggio: MessaggioPrenota): Html {
+  const mio = g.prenotazione ? chiaveOrario(g.prenotazione.inizio) : null;
+  const giorni = Map.groupBy(liberi, (o) => o.toPlainDate().toString());
+  return guscio(messaggio ? 'Da rifare: prenota la call' : 'Prenota la call', html`<div class="av-app">
+${testa(html`<h1>Prenota la call</h1><p>${MINUTI_CALL} minuti, gratuita. Orari di Roma.</p>`)}
+<main class="av-corpo av-pila">
+${messaggio === 'preso' && avviso('errore', 'Questo orario è appena stato preso', 'Scegline un altro qui sotto.')}
+${messaggio === 'manca' && avviso('errore', 'Manca l’orario', 'Scegli un orario qui sotto.')}
+${messaggio === 'scaduto' && avviso('errore', 'Questo orario non è più disponibile', 'Scegline un altro qui sotto.')}
+${messaggio === 'ghl-prenota' && avviso('errore', 'La prenotazione non è passata', 'Il calendario non ha risposto. Le tue risposte sono salvate: riprova fra qualche minuto.')}
+${messaggio === 'ghl-orari' && avviso('errore', 'Non riesco a leggere il calendario', html`Adesso il calendario delle call non risponde, quindi non vedi gli orari. Le tue risposte sono salvate: <a href="${base}/prenota">riprova</a> fra qualche minuto.`)}
+${messaggio === 'senza-contatto' && avviso('attesa', 'Da qui non si prenota', 'Per questo link la call la fissa il consulente: ti chiamiamo noi. La tua radiografia è salvata.')}
+${g.prenotazione && html`<p><span class="av-stato av-stato--ok">${icona('calendario')}Hai prenotato</span> ${orarioBreve(g.prenotazione.inizio)}. Per cambiarlo, scegli un altro orario.</p>`}
+${liberi.length === 0
+    ? (messaggio === 'ghl-orari' || messaggio === 'senza-contatto') ? '' : html`<div class="av-vuoto"><h2>Nessun orario libero nei prossimi 7 giorni</h2><p>Riprova domani: ogni giorno se ne apre uno nuovo.</p></div>`
+    : html`<form id="f" method="post" action="${base}/prenota" class="av-pila orari">
+${[...giorni].map(([chiave, orari]) => {
+      const giorno = giornoBreve(Temporal.PlainDate.from(chiave));
+      return html`<fieldset class="giorno"><legend>${giorno}</legend><div class="ore">
+${orari.map((o) => html`<label class="av-scelta"><input type="radio" name="orario" value="${chiaveOrario(o)}"${chiaveOrario(o) === mio && new Html(' checked')}><span class="av-solo-voce">${giorno}, </span>${ora(o)}</label>`)}
+</div></fieldset>`;
+    })}
+</form>`}
+</main>
+<div class="av-basso av-basso--azione">
+<a class="av-btn" href="${base}/risultato">${icona('indietro')}La tua radiografia</a>
+${liberi.length > 0 && html`<button class="av-btn av-btn--primario" form="f" data-attesa="Prenoto…">${g.prenotazione ? 'Cambia orario' : 'Prenota la call'}</button>`}
+</div>
+</div>`, 'negozio');
+}
+
+export function paginaPrenotata(base: string, g: Radiografia & { prenotazione: NonNullable<Radiografia['prenotazione']> }): Html {
+  return guscio('Call prenotata', html`<div class="av-app">
+${testa(html`<h1>Call prenotata</h1><p class="quando">${orarioBreve(g.prenotazione.inizio)}</p>`)}
+<main class="av-corpo av-pila">
+${avviso('ok', 'Fatto', `${MINUTI_CALL} minuti, gratuita, ora di Roma.`)}
+<p>Se ti serve cambiarla, riapri questo link e scegli un altro orario.</p>
+</main>
+<div class="av-basso av-basso--azione">
+<a class="av-btn" href="${base}/prenota">${icona('calendario')}Cambia orario</a>
+<a class="av-btn" href="${base}/risultato">La tua radiografia</a>
+</div>
+</div>`, 'negozio');
+}
+
+// ---------- link che non vale ----------
+export function paginaNonValido(): Html {
+  return guscio('Link non valido', html`<div class="av-app">
+${testa(html`<h1>Link non valido</h1>`)}
+<main class="av-corpo av-pila"><p>Controlla di averlo copiato intero, oppure chiedi un link nuovo a chi te l’ha mandato.</p></main>
+</div>`, 'negozio');
+}
+
+export function paginaErroreLead(titolo: string, testo: string): Html {
+  return guscio(titolo, html`<div class="av-app">
+${testa(html`<h1>${titolo}</h1>`)}
+<main class="av-corpo av-pila"><p>${testo}</p></main>
+</div>`, 'negozio');
+}
+
+// ---------- informativa privacy (11/12/2026): il testo di contenuti/informativa.md ----------
+export function paginaPrivacy(): Html {
+  const a = aspettoAttuale();
+  return guscio('Informativa privacy', html`<div class="av-app">
+${testa(html`<h1>Informativa privacy</h1>`)}
+<main class="av-corpo av-pila testo-legale">${a.informativa ?? html`<p>L’informativa non è ancora stata pubblicata. Finché non c’è, Radiografia non raccoglie dati personali.</p>`}</main>
+${firma()}
+</div>`, 'negozio');
+}
+
+/** Online senza informativa e titolare veri: niente dati personali, e lo si dice (blocco esplicito, mai silenzioso). */
+export function paginaChiusa(): Html {
+  return paginaErroreLead('Radiografia non è ancora aperta', 'Stiamo finendo di preparare l’informativa sulla privacy: finché non c’è, non possiamo ricevere i tuoi dati. Riprova fra qualche giorno, oppure scrivi a info@abbigliamentovincente.com.');
+}

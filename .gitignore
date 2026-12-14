@@ -1,0 +1,31 @@
+# segreti
+.env*
+!.env.example
+*.pem
+*.key
+
+# dati veri e copie: mai su GitHub
+dati/
+dati-copia-*/
+docs/sqlite-in-pensione/*.db
+*.db
+*.sqlite
+*.sqlite3
+*.log
+pg-password
+codici-di-prova.txt
+
+# dipendenze e uscite di build
+node_modules/
+.npm-cache/
+dist/
+.vercel/
+
+# schermate e video di design (pesanti, solo in locale)
+design/schermate/
+design/backup-prima-v3/
+*.mp4
+*.webm
+
+# sistema
+.DS_Store
