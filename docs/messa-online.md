@@ -97,7 +97,7 @@ Deployments → Redeploy (o un push). Nei log del build: `npm run build` senza e
 - **Pro**: in `vercel.json` il cron diventa `"schedule": "* * * * *"` e la riserva di pg_cron si può togliere.
 
 ## 9b. Informativa e funnel (prima delle inserzioni)
-Radiografia salva da quale campagna arriva il lead (utm, id dei clic `fbclid`/`gclid`, sito di provenienza) e quali schermate vede, con l'ora. L'informativa di oggi non lo dice (revisione del 14/12/2026). Prima di accendere le inserzioni va aggiunto, nel vault e poi in `contenuti/informativa.md` (testo proposto da Mako, da far vedere all'avvocato):
+Radiografia salva da quale campagna arriva il lead (utm, id dei clic `fbclid`/`gclid`, sito di provenienza) e quali schermate vede, con l'ora. **Fatto il 14/12/2026**: `contenuti/informativa.md` ora lo dice, con questi tre punti (manca ancora la rilettura di un avvocato):
 - §2, **Dati di navigazione e provenienza**: «la campagna o il link da cui arrivi (parametri utm, identificativi del clic di Meta o Google), il sito da cui arrivi e le schermate della Radiografia che apri, con l'ora».
 - §3, una riga in tabella: «Capire quali campagne e quali domande funzionano, per migliorare la Radiografia e le inserzioni» | «Legittimo interesse del titolare (art. 6.1.f GDPR)».
 - §7: «Gli identificativi del clic (fbclid, gclid) li cancelliamo dopo 90 giorni; il resto segue i 24 mesi.»

@@ -30,7 +30,7 @@ Doppio clic su `Spegni Radiografia.command`: spegne Radiografia e il database de
 - Tornare indietro online: «Instant Rollback» di Vercel; per spegnere, pausa del progetto su Vercel.
 
 ## Tornare indietro
-- **Copia fatta prima della fetta online (SQLite):** `~/progetti/radiografia-copia-prima-online` (11/12/2026), codice e dati di prima. I dati inventati del prototipo SQLite restano anche in `dati/radiografia.db`.
+- **Copia fatta prima della fetta online (SQLite):** `~/progetti/radiografia-copia-prima-online` (11/12/2026), codice e dati di prima. I dati inventati del prototipo SQLite restano anche in `dati/sqlite-prima-online/`.
 - **Copia:** spegni, poi duplica la cartella `dati`. Per ripristinare: spegni e rimetti la copia al suo posto. Attenzione: `dati/codici-di-prova.txt` contiene in chiaro il codice di prova della Regia e i link dei lead di prova; prima di usare dati veri va tolto, insieme a «Consulente Prova» (`npm run gestione -- spegni "Consulente Prova"`).
 - **Copia fatta prima di GoHighLevel:** `~/progetti/radiografia-dati-copia-prima-ghl` (11/12/2026). La prima accensione dopo il collegamento porta il database alla versione 2 (stesse righe, tabelle nuove per gli invii): per tornare alla versione di prima si rimette questa copia, col codice di prima.
 - **Copia fatta prima della v2:** `dati-copia-09-12-2026-prima-della-v2` (dati di prima del 09/12/2026, senza il Negozio Esempio Cinque). La v2 legge lo stesso database senza cambiarlo. Il codice della v1 non è stato conservato (il progetto non è in git).
