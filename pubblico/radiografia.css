@@ -254,6 +254,9 @@ body[data-registro="negozio"] .av-testa h1.nome-lungo{font-size:var(--av-t-xl);l
 .firma{display:flex;align-items:center;gap:var(--av-3);padding-top:var(--av-2);color:var(--av-testo-2);font-size:var(--av-t-xs)}
 .firma img{height:32px;width:auto;flex:none}
 .firma b{color:var(--av-titolo);font-weight:700}
+.firma summary{display:flex;align-items:center;min-height:44px;color:var(--av-link);cursor:pointer}
+/* Il titolo prende il fuoco quando la schermata cambia senza ricaricare (radiografia.js): serve a chi usa la voce, il contorno no. */
+body[data-registro="negozio"] h1[tabindex="-1"]:focus-visible{outline:none}
 .firma a{color:var(--av-link)}
 /* computer: la lastra e «Prenota» restano ferme a sinistra, a destra quello che vedo */
 @media (min-width:1024px){

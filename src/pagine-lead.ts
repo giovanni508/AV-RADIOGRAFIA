@@ -29,8 +29,8 @@ ${dentro}
  */
 function firma(): Html {
   const a = aspettoAttuale();
-  // Una riga sola di testo piccolo, senza il segno (il marchio è già in testata): così l'apertura resta dentro 390×844 (criterio 15).
-  return html`<footer class="firma"><p>Radiografia è uno strumento di <b>Abbigliamento Vincente</b>, ${a.titolare === null ? 'titolare del trattamento non ancora indicato' : html`marchio di ${a.titolare}`}. <a href="/privacy">Informativa privacy</a></p></footer>`;
+  // Chiuso in un menu a scomparsa (Riccardo, 19/12/2026): si vede solo «Privacy e dati aziendali», si apre con un tocco, anche senza JavaScript.
+  return html`<footer class="firma"><details><summary>Privacy e dati aziendali</summary><p>Radiografia è uno strumento di <b>Abbigliamento Vincente</b>, ${a.titolare === null ? 'titolare del trattamento non ancora indicato' : html`marchio di ${a.titolare}`}. <a href="/privacy">Informativa privacy</a></p></details></footer>`;
 }
 
 // ---------- la lastra: lo schermo su cui si accendono le 5 aree ----------

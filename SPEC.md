@@ -243,6 +243,10 @@ La frase di prima diceva «l'unica strada che hai segnato è le inserzioni a pag
 - **Spento**: nessun suono.
 - **Fine del risultato:** se c'è almeno un'area «Da guardare subito» o «Da approfondire», l'accordo finale è negativo. È positivo solo se non ce n'è nessuna. La nota di ogni vertebra nella sequenza segue lo stato della sua area.
 - I suoni negativi restano campanelli gravi e morbidi, mai un cicalino da «sbagliato»: devono spingere a capire, non giudicare.
+- **iPhone (Riccardo, 19/12/2026: «si sentono solo i suoni quando clicco ma non poi quando mi dà il risultato»).** Safari blocca l'audio in ogni pagina nuova finché non la si tocca. Le schermate del lead (`/r/…`) si cambiano quindi senza ricaricare: il JavaScript chiede la pagina al server e mette il contenuto al posto di quello di prima. Il server non cambia (stesse pagine, salvataggi e controlli); la CSP ha `connect-src 'self'`. Se la richiesta cade o la risposta non è una schermata del lead, si torna al passaggio normale. Indietro e Avanti del browser ricaricano. Un errore ripetuto sullo stesso campo non aggiunge più passi alla cronologia (supera I31).
+
+### Privacy in fondo alle pagine (Riccardo, 19/12/2026)
+«L'informativa dei dati mettila in un menu cliccabile a scomparsa.» In fondo si vede solo «Privacy e dati aziendali»: un tocco apre ragione sociale, sede, partita IVA e il link all'informativa. Funziona anche senza JavaScript. La casella del consenso resta visibile, col link, e «Leggi l'informativa qui» sotto è chiuso.
 
 ### Collaudo v4: come è stato corretto (chi ha scritto il codice, 10/12/2026)
 - **I27. Doppio tocco** (rifatto dopo il secondo collaudo, 10/12/2026). Tre difese:

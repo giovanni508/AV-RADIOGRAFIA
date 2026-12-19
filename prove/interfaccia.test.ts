@@ -158,6 +158,7 @@ test('C1 C11 C15 dal telefono, link personale: una domanda per schermata, 5 «Ec
   await aPosto(p, 'prenotata');
   assert.equal(Number((await riga(b.db, 'select count(*) as n from prenotazioni'))?.['n']), 1);
   await p.getByRole('link', { name: 'La tua radiografia' }).click();
+  await p.locator('.risultato').waitFor(); // la schermata cambia senza ricaricare: il clic non aspetta da solo
   assert.equal(await p.getByRole('link', { name: 'Cambia orario' }).count(), 2);
   assert.deepEqual(errori, []);
 });
@@ -482,7 +483,7 @@ test('i suoni non fanno nascere errori: tocco su una risposta, «Ecco cosa vedo�
     await p.getByRole('heading', { name: 'Ecco cosa vedo' }).waitFor();
     await p.waitForTimeout(500); // il suono dello stato parte a 300 ms
     // Arrivati con un tocco, il browser lascia suonare: lo stato del magazzino (10-30%) è «Da approfondire».
-    assert.deepEqual(await p.evaluate(() => (window as unknown as { suoni: string[] }).suoni), ['approfondire']);
+    assert.deepEqual(await p.evaluate(() => (window as unknown as { suoni: string[] }).suoni), calmo ? ['approfondire'] : ['clic', 'approfondire']);
     await p.goto(`${b.base}${via}/risultato`);
     await p.waitForTimeout(900); // la sequenza del risultato dura meno di 0,7 s
     assert.equal(await p.evaluate(() => typeof (window as unknown as { avSuoni?: object }).avSuoni), 'object');
@@ -975,5 +976,87 @@ test('l’attesa all’arrivo si vede (risposte e bottoni più chiari, poi vivi)
       await p.getByRole('heading', { name: titolo }).waitFor();
     }
     assert.deepEqual(await rispostaDi(b, id, 'tipo, punti, anni, priorita, fascia'), { tipo: 'calzature', punti: 'due_tre', anni: 'da2a5', priorita: 'nuovi', fascia: 'oltre50' }, calmo ? 'riduci movimento' : 'normale');
+  }
+});
+
+// ---------- Cambio di schermata senza ricaricare (Riccardo, 19/12/2026: su iPhone suonava solo il clic, non il risultato) ----------
+/**
+ * Safari su iPhone: in ogni pagina nuova l'audio resta bloccato finché non la si tocca, anche se quella prima era stata toccata.
+ * Chromium è più permissivo, quindi qui si imita la regola di iPhone: `resume` funziona solo dopo un clic in questo documento.
+ */
+async function comeIphone(p: Page) {
+  await p.addInitScript(() => {
+    const w = window as unknown as { suoni: string[]; toccata: boolean };
+    w.suoni = [];
+    w.toccata = false;
+    addEventListener('click', () => { w.toccata = true; }, true);
+    const stato = Object.getOwnPropertyDescriptor(BaseAudioContext.prototype, 'state');
+    Object.defineProperty(BaseAudioContext.prototype, 'state', { get() { return w.toccata ? stato?.get?.call(this) as string : 'suspended'; } });
+    const resume = Object.getOwnPropertyDescriptor(AudioContext.prototype, 'resume')?.value as (this: AudioContext) => Promise<void>;
+    AudioContext.prototype.resume = function () { return w.toccata ? resume.call(this) : new Promise(() => null); };
+    document.addEventListener('av-suono', (e) => { w.suoni.push((e as CustomEvent<{ nome: string }>).detail.nome); });
+  });
+}
+const sentiti = (p: Page) => p.evaluate(() => (window as unknown as { suoni: string[] }).suoni);
+
+test('come su iPhone (audio bloccato in ogni pagina nuova): suonano «Ecco cosa vedo» dopo una risposta e il risultato', async (t) => {
+  const b = await banco(t);
+  const { via } = await b.lead();
+  await rispondi(b.cliente(), via);
+  for (const calmo of [false, true]) {
+    const p = await pagina(t, { calmo });
+    await comeIphone(p);
+    await p.goto(`${b.base}${via}/vecchia`);
+    await tocca(p, '10-30%');
+    await p.getByRole('heading', { name: 'Ecco cosa vedo' }).waitFor();
+    await p.waitForFunction(() => (window as unknown as { suoni: string[] }).suoni.includes('approfondire'), undefined, { timeout: 2000 });
+    await p.goto(`${b.base}${via}/ecco-numeri`);
+    assert.deepEqual(await sentiti(p), []); // aperta senza un tocco: zitta
+    await pronta(p);
+    await p.getByRole('link', { name: 'Vedi la tua radiografia' }).click();
+    await p.waitForFunction(() => (window as unknown as { suoni: string[] }).suoni.some((s) => s.startsWith('chiusura')), undefined, { timeout: 2000 });
+    assert.match(p.url(), /\/risultato$/);
+    assert.match(await p.title(), /Radiografia/);
+    assert.equal(await p.evaluate(() => document.activeElement?.tagName), 'H1'); // chi usa la voce sente dov'è arrivato
+  }
+});
+
+test('cambio di schermata: Indietro e Avanti del browser mostrano la schermata giusta; se la richiesta cade il modulo parte lo stesso e salva una volta', async (t) => {
+  const b = await banco(t);
+  const { via, id } = await b.lead();
+  const p = await pagina(t);
+  await p.goto(`${b.base}${via}/tipo`);
+  await tocca(p, 'Abbigliamento donna');
+  await p.getByRole('heading', { name: 'Quanti punti vendita?' }).waitFor();
+  assert.match(p.url(), /\/punti$/);
+  await p.goBack();
+  await p.getByRole('heading', { name: 'Che negozio hai?' }).waitFor();
+  await p.goForward();
+  await p.getByRole('heading', { name: 'Quanti punti vendita?' }).waitFor();
+  // La rete cade sulla richiesta fatta dal JavaScript, non su quella normale del browser.
+  let cadute = 0;
+  await p.route(`**${via}/punti`, (r) => {
+    if (r.request().method() === 'POST' && r.request().resourceType() === 'fetch') { cadute++; return r.abort(); }
+    return r.continue();
+  });
+  await tocca(p, '1');
+  await p.getByRole('heading', { name: 'Da quanti anni sei aperto?' }).waitFor();
+  assert.equal(cadute, 1);
+  assert.deepEqual({ ...(await riga(b.db, 'select tipo, punti, anni from risposte where radiografia_id = $1', [id])) }, { tipo: 'donna', punti: 'uno', anni: null });
+});
+
+test('«Privacy e dati aziendali» è chiuso e si apre con un tocco, anche senza JavaScript', async (t) => {
+  const b = await banco(t);
+  const { via } = await b.lead();
+  for (const js of [true, false]) {
+    const p = await pagina(t, { js });
+    await p.goto(b.base + via);
+    const testo = p.locator('.firma p');
+    assert.equal(await testo.isVisible(), false);
+    if (js) await pronta(p);
+    await p.getByText('Privacy e dati aziendali').click();
+    await testo.waitFor({ state: 'visible' });
+    assert.equal(await p.locator('.firma a[href="/privacy"]').isVisible(), true);
+    if (js) await aPosto(p, 'apertura con la privacy aperta');
   }
 });

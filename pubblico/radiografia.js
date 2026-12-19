@@ -7,8 +7,9 @@ const quiete = matchMedia('(prefers-reduced-motion: reduce)');
 // ---------- Suoni (Riccardo, 10/12/2026: «mettiamo anche dei suoni per catturare l'attenzione in base al risultato») ----------
 // Sintetizzati con la Web Audio API: niente file, niente licenze. Corti (sotto 0,4 s), morbidi, a basso volume, mai in loop.
 // Solo nelle pagine del lead, solo se il bottone «Suoni» è acceso (di base sì; la scelta resta in localStorage, è solo una preferenza).
-// Partono dopo un gesto: il clic sul tocco stesso; lo stato all'arrivo su «Ecco cosa vedo» e la sequenza del risultato
-// solo se il browser lascia ripartire l'audio dopo il tocco che ha aperto la pagina. Se non lo lascia, si sta zitti: mai un suono in ritardo.
+// Partono dopo un gesto: il clic sul tocco stesso; lo stato all'arrivo su «Ecco cosa vedo» e la sequenza del risultato se l'audio è attivo.
+// Safari su iPhone blocca l'audio in ogni pagina nuova finché non la si tocca (Riccardo, 19/12/2026: suonava solo il clic): per questo le
+// schermate del lead si cambiano senza ricaricare (vedi «Cambio di schermata»). Se l'audio non è attivo si sta zitti: mai un suono in ritardo.
 const LEAD = document.body?.dataset.registro === 'negozio';
 const CHIAVE_SUONI = 'radiografia-suoni';
 function voglioSuoni() {
@@ -88,7 +89,8 @@ async function suonaAllArrivo(sequenza) {
   const zero = c.currentTime;
   for (const [nome, ms, volume] of sequenza) disegna(c, nome, zero + ms / 1000, volume);
 }
-if (LEAD) {
+/** Quello che va fatto su ogni schermata del lead, appena arriva (anche senza ricaricare): il bottone «Suoni» e i suoni dell'arrivo. */
+function suoniDellaSchermata() {
   // Il bottone «Suoni» in testata: c'è solo con JavaScript, perché senza JavaScript non ci sono suoni.
   const riga = document.querySelector('.av-testa-riga');
   if (riga) {
@@ -134,6 +136,9 @@ if (LEAD) {
     const negativa = aree.some((a) => NEGATIVI.has(a.dataset.stato ?? ''));
     void suonaAllArrivo([...note, [negativa ? 'chiusura-negativa' : 'chiusura-positiva', quiete.matches ? 100 : aree.length * 70 + 260, 1]]);
   }
+}
+if (LEAD) {
+  suoniDellaSchermata();
   // Le caselle (più risposte): un clic leggero quando si spuntano.
   document.addEventListener('change', (e) => {
     if (!quiete.matches && e.target instanceof HTMLInputElement && e.target.type === 'checkbox' && e.target.closest('.scelte')) suonaSubito('clic');
@@ -156,6 +161,7 @@ const radice = document.documentElement;
 let fine = 0; // fino a quando (ora del Mac, in ms) la pagina non accetta tocchi
 let vivo = null;
 let partita = false;
+let fermo = null;
 function apriFinestra() {
   if (!LEAD) return;
   let tocco = 0;
@@ -168,17 +174,26 @@ function apriFinestra() {
   clearTimeout(vivo);
   vivo = setTimeout(() => { radice.classList.remove('rx-attesa'); }, fine - ora);
 }
+function riparti() {
+  clearTimeout(fermo);
+  partita = false;
+  radice.classList.remove('rx-partita');
+}
 function parti() {
   if (!LEAD || partita) return;
   partita = true;
   radice.classList.add('rx-partita');
-  setTimeout(() => { partita = false; radice.classList.remove('rx-partita'); }, 10000);
+  clearTimeout(fermo);
+  fermo = setTimeout(riparti, 10000);
 }
 apriFinestra();
 addEventListener('pageshow', (e) => { if (e.persisted) apriFinestra(); });
 /** Per le prove automatiche: la pagina accetta già i tocchi. */
 window.avPronta = () => Date.now() >= fine && !partita;
 document.addEventListener('click', (e) => {
+  // Ogni tocco sblocca l'audio: così è già attivo quando arriva la schermata dopo.
+  const c = contesto();
+  if (c && c.state !== 'running') c.resume?.().catch(() => null);
   if (!LEAD || e.detail === 0) return; // tastiera: passa sempre
   if (Date.now() < fine || partita) {
     e.preventDefault();
@@ -221,13 +236,15 @@ document.addEventListener('submit', (e) => {
 }, true);
 
 // Le barre a segmenti si riempiono un segmento dopo l'altro (entro un terzo di secondo).
-if (!quiete.matches) {
+function riempiBarre() {
+  if (quiete.matches) return;
   for (const barra of document.querySelectorAll('.barra')) {
     const segmenti = [...barra.children];
     const passo = Math.min(18, 320 / Math.max(1, segmenti.length));
     segmenti.forEach((s, k) => s.animate([{ opacity: 0, transform: 'scaleY(.3)' }, { opacity: 1, transform: 'none' }], { duration: 120, delay: 260 + k * passo, easing: 'ease-out', fill: 'backwards' }));
   }
 }
+riempiBarre();
 
 let sblocca = null;
 document.addEventListener('submit', (e) => {
@@ -250,13 +267,80 @@ document.addEventListener('submit', (e) => {
   // Mentre salva: il bottone premuto (o la risposta toccata) è «occupato», anche per chi usa la voce.
   if (b?.dataset.attesa || b?.classList.contains('scelta')) b.setAttribute('aria-busy', 'true');
   if (b?.dataset.attesa) b.textContent = b.dataset.attesa;
-  sblocca = () => {
+  const mia = () => {
+    if (sblocca !== mia) return; // la schermata è già cambiata: questo bottone non c'è più
     sblocca = null;
     b?.removeAttribute('aria-busy');
     if (b?.dataset.attesa) b.replaceChildren(...figli);
   };
   // Se la risposta tarda, dopo un po' il bottone torna: il server non salva due volte lo stesso modulo.
-  setTimeout(() => sblocca?.(), 10000);
+  sblocca = mia;
+  setTimeout(mia, 10000);
+  if (!LEAD || nativo) return;
+  const dove = new URL(e.submitter?.getAttribute('formaction') ?? modulo.getAttribute('action') ?? location.href, location.href);
+  if (!delLead(dove)) return;
+  const dati = new URLSearchParams(new FormData(modulo, b));
+  e.preventDefault();
+  if (metodo === 'post') {
+    // Se la rete cade, il modulo riparte nel modo normale: il server non salva due volte lo stesso modulo.
+    void cambiaSchermata(dove, { method: 'POST', body: dati }, () => { mia(); nativo = nostro = true; try { modulo.requestSubmit(b); } finally { nativo = nostro = false; } });
+  } else {
+    dove.search = String(dati);
+    void cambiaSchermata(dove, {}, () => { location.assign(dove); });
+  }
+});
+
+// ---------- Cambio di schermata (19/12/2026) ----------
+// Le schermate del lead (/r/…) si chiedono al server e si mettono al posto di quella di prima, senza ricaricare la pagina: così l'audio
+// sbloccato dal tocco resta attivo anche su iPhone. Le pagine, i salvataggi e i controlli sono gli stessi, li fa sempre il server.
+// Se qualcosa non va (rete, risposta che non è una schermata del lead) si torna al passaggio normale del browser.
+let nativo = false;
+let giro = 0;
+let qui = location.pathname + location.search;
+const delLead = (u) => u.origin === location.origin && u.pathname.startsWith('/r/');
+async function cambiaSchermata(dove, opzioni, normale) {
+  const mio = ++giro;
+  let r, testo;
+  try {
+    r = await fetch(dove, { ...opzioni, credentials: 'same-origin', cache: 'no-store' });
+    testo = await r.text();
+  } catch {
+    if (mio === giro) normale();
+    return;
+  }
+  if (mio !== giro) return; // intanto è partita un'altra richiesta: vale l'ultima
+  const arrivo = new URL(r.url);
+  const nuova = (r.headers.get('content-type') ?? '').includes('text/html') ? new DOMParser().parseFromString(testo, 'text/html') : null;
+  if (!nuova || !delLead(arrivo) || nuova.body.dataset.registro !== 'negozio') return location.assign(arrivo);
+  const adesso = arrivo.pathname + arrivo.search;
+  if (adesso === qui) history.replaceState(null, '', adesso);
+  else history.pushState(null, '', adesso);
+  qui = adesso;
+  document.title = nuova.title;
+  document.body.replaceWith(document.adoptNode(nuova.body));
+  scrollTo({ top: 0, behavior: 'instant' });
+  accesa = null;
+  sblocca = null;
+  riparti();
+  apriFinestra();
+  // Il fuoco: sul campo da correggere se c'è, altrimenti sul titolo, così chi usa la voce sente dov'è arrivato.
+  const titolo = document.querySelector('h1');
+  titolo?.setAttribute('tabindex', '-1');
+  (document.querySelector('[autofocus]') ?? titolo)?.focus({ preventScroll: true });
+  riempiBarre();
+  suoniDellaSchermata();
+}
+document.addEventListener('click', (e) => {
+  if (!LEAD || e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+  const a = e.target instanceof Element ? e.target.closest('a[href]') : null;
+  if (!a || a.target !== '' || a.hasAttribute('download') || a.hash !== '' || !delLead(a)) return;
+  e.preventDefault();
+  const dove = new URL(a.href);
+  void cambiaSchermata(dove, {}, () => { location.assign(dove); });
+});
+// Indietro e Avanti del browser: la schermata si richiede al server, che ha le risposte salvate. Un'ancora nella stessa pagina non conta.
+addEventListener('popstate', () => {
+  if (LEAD && location.pathname + location.search !== qui) location.reload();
 });
 
 // Safari, col tasto Indietro, rimostra la pagina dalla memoria: si richiede al server, che ha le risposte salvate.
