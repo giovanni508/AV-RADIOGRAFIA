@@ -1,5 +1,5 @@
 // I testi legali, in un posto solo: la cartella `contenuti/` (11/12/2026).
-// - `titolare.txt`: la ragione sociale del piè di pagina, una riga. Oggi Scaling Up Digital LLC; quando parte la RP SRL si cambia qui
+// - `titolare.txt`: la ragione sociale del piè di pagina, una riga. Dal 19/12/2026 RP SRL (prima Scaling Up Digital LLC); se cambia, si cambia qui
 //   (e nell'informativa, paragrafo 1 e 6), poi si pubblica.
 // - `informativa.md`: l'informativa privacy, mostrata in /privacy e sotto la casella del consenso.
 // - `consenso.md`: il testo della casella del consenso, col link all'informativa.

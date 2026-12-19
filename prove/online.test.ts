@@ -204,7 +204,7 @@ test('la funzione di Vercel compilata (npm run build) parte solo con la configur
 
 test('contenuti: il titolare e l’informativa veri passano; segnaposto, file mancanti o titolare diverso dall’informativa no', (t) => {
   assert.deepEqual(contenutiVeri.problemi, []);
-  assert.equal(contenutiVeri.titolare, 'Scaling Up Digital LLC – 30 N Gould St Ste R, Sheridan, WY 82801 (USA) – EIN 61-2248553');
+  assert.equal(contenutiVeri.titolare, 'RP SRL – società a socio unico – Viale Garibaldi 42, 51017 Pescia (PT) – C.F., P. IVA e Registro Imprese di Pistoia-Prato 02147430470 – REA PT-629964');
   assert.match(contenutiVeri.informativa?.testo ?? '', /<h2>Informativa sul trattamento dei dati personali – Radiografia del negozio<\/h2>/);
   assert.match(contenutiVeri.informativa?.testo ?? '', /<table><thead><tr><th scope="col">Finalità<\/th>/);
   assert.match(contenutiVeri.consenso?.testo ?? '', /<a href="\/privacy" target="_blank">informativa privacy<\/a>/);
@@ -251,10 +251,10 @@ test('produzione con informativa vera: si entra, /privacy la mostra, il piè di 
   const apertura = await c.chiama('/r/nuova');
   assert.equal(apertura.codice, 200);
   assert.doesNotMatch(apertura.testo, /Prototipo con dati inventati/);
-  assert.match(testo(apertura.testo), /marchio di Scaling Up Digital LLC – 30 N Gould St Ste R, Sheridan, WY 82801 \(USA\) – EIN 61-2248553\. Informativa privacy/);
+  assert.match(testo(apertura.testo), /marchio di RP SRL – società a socio unico – Viale Garibaldi 42, 51017 Pescia \(PT\) – C\.F\., P\. IVA e Registro Imprese di Pistoia-Prato 02147430470 – REA PT-629964\. Informativa privacy/);
   const privacy = await c.chiama('/privacy');
   assert.equal(privacy.codice, 200);
-  assert.match(testo(privacy.testo), /Il titolare del trattamento è Scaling Up Digital LLC/);
+  assert.match(testo(privacy.testo), /Il titolare del trattamento è RP SRL ?, società a socio unico con sede legale in Viale Garibaldi 42/);
   assert.match(testo(privacy.testo), /Per 24 mesi dall&#39;ultimo contatto/);
   for (const v of ['/regia', '/regia/entra', '/regia/r/00000000-0000-4000-8000-000000000000']) assert.equal((await c.chiama(v)).codice, 404, v);
   assert.equal((await c.chiama('/regia/entra', { codice: b.codice })).codice, 404);

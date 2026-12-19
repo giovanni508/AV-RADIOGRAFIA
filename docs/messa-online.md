@@ -104,7 +104,7 @@ Radiografia salva da quale campagna arriva il lead (utm, id dei clic `fbclid`/`g
 
 ## 10. Prova finale (Mako e Riccardo, con dati inventati)
 Prima con le `GHL_` vuote, poi con GoHighLevel acceso.
-1. iPhone, Safari, rete cellulare (non il Wi‑Fi di casa): apri `https://radiografia.abbigliamentovincente.com/r/nuova?utm_source=prova&utm_campaign=messa-online`. Niente striscia «Prototipo con dati inventati», piè di pagina con Scaling Up Digital LLC e il link all'informativa.
+1. iPhone, Safari, rete cellulare (non il Wi‑Fi di casa): apri `https://radiografia.abbigliamentovincente.com/r/nuova?utm_source=prova&utm_campaign=messa-online`. Niente striscia «Prototipo con dati inventati», piè di pagina con RP SRL e il link all'informativa.
 2. Rispondi a tutte le domande (tocchi singoli, anche un doppio tocco voluto), «Non lo so» su una domanda, Indietro del browser a metà.
 3. Dati: **Negozio Esempio Prova**, nome «Titolare Prova», città «Roma», telefono inventato `+39 333 000 0000` (con GoHighLevel acceso usa un numero inventato che sai riconoscere e cancellare). Senza spuntare la casella → errore; con la casella → risultato.
 4. Prenota un orario; controlla in GoHighLevel: contatto con tag `radiografia`, nota con «Campagna: messa-online (fonte: prova)», opportunità nella pipeline, appuntamento nel calendario della call 1.
@@ -127,5 +127,5 @@ Il passaggio: Settings → Billing → Upgrade, poi il cron in `vercel.json` e u
 ## 12. Dopo l'accensione
 - **Backup**: sul piano free Supabase **non fa backup giornalieri**. Finché si resta lì: copia con `pg_dump` (pooler «session») sul Mac in `~/Mako/backup-supabase/<data>/` almeno una volta alla settimana e prima di ogni cambio. Entro la prima settimana una **prova di ripristino** su un Postgres del Mac, come chiede la lista di controllo prima di andare online. Col Pro: un backup al giorno per 7 giorni, la prova di ripristino si fa lo stesso.
 - **Pausa del piano free**: dopo 7 giorni senza traffico il progetto si ferma e Radiografia risponde 503 «manutenzione»; riattivato dalla dashboard, riparte da sola alla richiesta dopo (l'istanza riprova il collegamento, revisione del 14/12/2026).
-- **Quando parte la RP SRL**: si cambiano `contenuti/titolare.txt` e i paragrafi 1 e 6 di `contenuti/informativa.md`, poi un rilascio. Se il titolare del piè di pagina e quello dell'informativa non coincidono, Radiografia smette da sola di accettare dati e lo dice.
+- **Titolare**: dal 19/12/2026 è la RP SRL (dati dal Registro Imprese, documento del 17/12/2026). Se cambia ancora, si cambiano `contenuti/titolare.txt` e i paragrafi 1 e 6 di `contenuti/informativa.md`, poi un rilascio. Se il titolare del piè di pagina e quello dell'informativa non coincidono, Radiografia smette da sola di accettare dati e lo dice.
 - **Registro**: ogni scrittura in produzione nel `Registro Supabase` del vault.

@@ -3,8 +3,8 @@
 Ai sensi degli articoli 13 e 14 del Regolamento (UE) 2016/679 («GDPR»).
 
 ### 1. Chi tratta i tuoi dati
-Il titolare del trattamento è **Scaling Up Digital LLC**, 30 N Gould St Ste R, Sheridan, WY 82801 (USA), EIN 61-2248553, che opera con il marchio Abbigliamento Vincente.
-Per qualsiasi richiesta sui tuoi dati: **info@abbigliamentovincente.com**.
+Il titolare del trattamento è **RP SRL**, società a socio unico con sede legale in Viale Garibaldi 42, 51017 Pescia (PT), codice fiscale, partita IVA e numero di iscrizione al Registro delle Imprese di Pistoia-Prato 02147430470, REA PT-629964, che opera con il marchio Abbigliamento Vincente.
+Per qualsiasi richiesta sui tuoi dati: **info@abbigliamentovincente.com** oppure, via PEC, **rpsrl@pec.ancot.it**.
 
 ### 2. Quali dati raccogliamo
 - **Dati che scrivi tu**: nome, nome del negozio, città, numero di telefono.
@@ -36,7 +36,7 @@ No. Puoi fare la Radiografia senza lasciare i tuoi dati di contatto, ma senza no
 I dati non vengono venduti né ceduti ad altri.
 
 ### 6. Trasferimento fuori dall'Unione Europea
-Il titolare ha sede negli Stati Uniti e alcuni fornitori sono società statunitensi. I dati possono quindi essere trattati negli USA. Il trasferimento avviene sulla base della decisione di adeguatezza della Commissione europea per le società aderenti al EU-U.S. Data Privacy Framework oppure delle clausole contrattuali standard approvate dalla Commissione (art. 46 GDPR).
+Il titolare ha sede in Italia, ma alcuni fornitori sono società statunitensi. I dati possono quindi essere trattati negli USA. Il trasferimento avviene sulla base della decisione di adeguatezza della Commissione europea per le società aderenti al EU-U.S. Data Privacy Framework oppure delle clausole contrattuali standard approvate dalla Commissione (art. 46 GDPR).
 
 ### 7. Per quanto tempo li teniamo
 Per **24 mesi dall'ultimo contatto** con te, poi li cancelliamo o li rendiamo anonimi, salvo un tempo più lungo richiesto dalla legge (per esempio se diventi cliente). Gli identificativi del clic (fbclid, gclid) li cancelliamo dopo 90 giorni; il resto segue i 24 mesi. Se chiedi la cancellazione, li cancelliamo prima.
@@ -45,4 +45,4 @@ Per **24 mesi dall'ultimo contatto** con te, poi li cancelliamo o li rendiamo an
 In ogni momento puoi chiedere l'accesso ai tuoi dati (art. 15), la rettifica (art. 16), la cancellazione (art. 17), la limitazione del trattamento (art. 18), la portabilità (art. 20) e opporti al trattamento basato sul legittimo interesse (art. 21). Se hai dato un consenso, puoi revocarlo quando vuoi. Basta scrivere a **info@abbigliamentovincente.com**.
 Hai anche il diritto di presentare reclamo all'autorità di controllo (art. 77): in Italia è il Garante per la protezione dei dati personali, www.garanteprivacy.it.
 
-Ultimo aggiornamento: 14 dicembre 2026.
+Ultimo aggiornamento: 19 dicembre 2026.
