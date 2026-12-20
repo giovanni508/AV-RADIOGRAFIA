@@ -345,7 +345,7 @@ async function dati(c: Ctx, stato: Stato, metodo: 'GET' | 'POST', m: URLSearchPa
     scrivi(c, { ...stato, messaggio: null, servita: { pagina: 'dati', ms: a.fretta() } });
     const p = stato.precompilati;
     const valori = errore !== null ? new URLSearchParams(errore.valori) : new URLSearchParams(Object.entries({ nome: p?.nome ?? null, negozio: p?.negozio ?? null, citta: p?.citta ?? null }).flatMap(([k, v]) => (v === null ? [] : [[k, v] as [string, string]])));
-    return pag(c, 200, paginaDati(BASE, valori, errore?.errori ?? {}));
+    return pag(c, 200, paginaDati(BASE, valori, errore?.errori ?? {}, g.risposte));
   }
   if (m.get('js') !== '1' && stato.servita !== null && stato.servita.pagina === 'dati' && Math.abs(a.fretta() - stato.servita.ms) < MINIMO_FRETTA_MS) return va(c, `${BASE}/dati`);
   // Contro i robot: il campo trappola, invisibile alle persone, deve restare vuoto; 15 domande in meno di 15 secondi non le fa nessuno;
@@ -418,7 +418,7 @@ async function prenota(c: Ctx, stato: Stato, metodo: 'GET' | 'POST', m: URLSearc
   const { a } = c;
   const g = stato.g;
   const ghl = a.ghl;
-  if (ghl === null) return pag(c, 200, paginaPrenota(BASE, { configurata: false, orari: null, mio: null, messaggio: null }));
+  if (ghl === null) return pag(c, 200, paginaPrenota(BASE, g.risposte, { configurata: false, orari: null, mio: null, messaggio: null }));
   limitaIp(c, 'prenota');
   limita(c, 'prenotaTutti', 'prenota:tutti');
   const mio = g.prenotazione === null ? null : Temporal.PlainDateTime.from(g.prenotazione.inizio);
@@ -428,11 +428,11 @@ async function prenota(c: Ctx, stato: Stato, metodo: 'GET' | 'POST', m: URLSearc
       // L'orario già prenotato dal lead per GoHighLevel non è più libero: lo si rimette in lista (selezionato) per poter scegliere di restarci o cambiare.
       const orari = mio !== null && !liberi.some((o) => Temporal.PlainDateTime.compare(o, mio) === 0) && leggiOrario(chiaveOrario(mio), oggiRoma(c)) !== null
         ? [...liberi, mio].toSorted((x, y) => Temporal.PlainDateTime.compare(x, y)) : liberi;
-      return pag(c, codice, paginaPrenota(BASE, { configurata: true, orari, mio, messaggio: orari.length === 0 && messaggio === null ? 'vuoto' : messaggio }));
+      return pag(c, codice, paginaPrenota(BASE, g.risposte, { configurata: true, orari, mio, messaggio: orari.length === 0 && messaggio === null ? 'vuoto' : messaggio }));
     } catch (e) {
       registra('orari liberi', e);
       c.res.setHeader('Retry-After', '5');
-      return pag(c, 503, paginaPrenota(BASE, { configurata: true, orari: null, mio, messaggio: e instanceof ErroreGhl && e.stato === 429 ? 'limite' : 'calendario' }));
+      return pag(c, 503, paginaPrenota(BASE, g.risposte, { configurata: true, orari: null, mio, messaggio: e instanceof ErroreGhl && e.stato === 429 ? 'limite' : 'calendario' }));
     }
   };
   if (metodo === 'GET') {

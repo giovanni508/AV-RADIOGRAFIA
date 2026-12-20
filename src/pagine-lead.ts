@@ -17,13 +17,12 @@ import { areaPriorita, MANCANO, notaArea, righeCall, spuntiArea, spuntiForti, st
 const MARCHIO = html`<picture class="marchio-cornice"><source media="(max-width: 374px)" srcset="/logo/segno-su-chiaro.svg" width="36" height="32"><img class="marchio" src="/logo/orizzontale-su-chiaro.svg" alt="Abbigliamento Vincente" width="180" height="56"></picture>`;
 
 /**
- * La testata: il marchio sempre al centro (con «Indietro» e «Suoni» ai lati, che non lo spostano) e, se `conScena`, il 3D in una finestra sua
- * (le pagine senza mappa delle aree: dati, prenotazione). Le pagine con la mappa hanno il 3D dentro la mappa (`lastra`).
+ * La testata: il marchio sempre al centro (con «Indietro» e «Suoni» ai lati, che non lo spostano) e, sotto, quello che serve alla pagina
+ * (spesso la lastra con la mappa delle aree, che porta il 3D a destra).
  */
-function testa(dentro: Html | false, indietro: string | null = null, conScena = false): Html {
+function testa(dentro: Html | false, indietro: string | null = null): Html {
   return html`<header class="av-testa">
 <div class="av-testa-riga">${indietro !== null && html`<a class="av-btn indietro" href="${indietro}">${icona('indietro')}<span class="ind-testo">Indietro</span></a>`}${MARCHIO}</div>
-${conScena && SCENA && html`<div class="lastra lastra--solo" aria-hidden="true">${scena()}</div>`}
 ${dentro}
 </header>`;
 }
@@ -41,8 +40,8 @@ function firma(): Html {
 // ---------- la lastra: lo schermo su cui si accendono le 5 aree ----------
 export type Lettura = 'pronta' | 'leggo' | 'vista' | 'ok';
 /**
- * La scena 3D (loop di Blender, in pubblico/media): un video muto in una finestra 3:4, al centro, su ogni schermata (in cima alla mappa delle aree,
- * nel biglietto del ringraziamento, o da sola nella testata di dati e prenotazione). Mai sopra il testo: sta in colonna, non in sovrapposizione.
+ * La scena 3D (loop di Blender, in pubblico/media): un video muto in una finestra 4:5, a DESTRA della lastra (accanto alla riga di lettura e alla mappa
+ * delle aree) e a destra nel biglietto del ringraziamento: su ogni schermata, senza aggiungere altezza. Il testo ha la sua colonna a sinistra: mai sovrapposti.
  * Senza JavaScript, con «riduci movimento» o con «risparmio dati» si vede solo il poster; radiografia.js lo fa partire quando è sullo schermo.
  */
 const SCENA = true;
@@ -51,7 +50,7 @@ const scena = () => html`<div class="scena" aria-hidden="true"><video muted play
 /**
  * La riga di lettura (spia + parola, come «Letto il…» dello stile LED) e, sotto, le 5 aree.
  * `passo`: dove si è nel percorso, per la barra a segmenti (solo decorativa: la frase dice già dove si è).
- * `conScena`: la scena 3D in cima alla lastra, al centro (su ogni schermata con la mappa).
+ * `conScena`: la scena 3D a destra della lastra (su ogni schermata con la mappa).
  */
 export function lastra(lettura: Lettura, sinistra: string, destra: string, aree: Html, passo: Passo | null = null, nome = 'La radiografia del tuo negozio', conScena = true): Html {
   const i = passo === null ? -1 : PASSI.findIndex((x) => indirizzo(x) === indirizzo(passo));
@@ -270,7 +269,7 @@ ${nota !== null && html`<p class="nota">${nota}</p>`}
 }
 
 // ---------- dati di contatto, solo /r/nuova ----------
-export function paginaDati(base: string, v: URLSearchParams, errori: Errori): Html {
+export function paginaDati(base: string, v: URLSearchParams, errori: Errori, r: Risposte): Html {
   const a = aspettoAttuale();
   const ordine = ['nome', 'negozio', 'citta', 'telefono', 'email', 'consenso'];
   const primo = ordine.find((c) => Object.hasOwn(errori, c));
@@ -278,7 +277,7 @@ export function paginaDati(base: string, v: URLSearchParams, errori: Errori): Ht
 <input id="${nome}" name="${nome}" type="${tipo}" maxlength="${massimo}" value="${v.get(nome) ?? ''}"${extra}${segniCampo(errori, primo, nome, aiuto !== '')}>
 ${sottoCampo(errori, nome, aiuto)}</div>`;
   return guscio(`${primo ? 'Da correggere: ' : ''}I tuoi dati`, html`<div class="av-app">
-${testa(html`<h1>I tuoi dati</h1><p class="sotto">Ultimo passo, poi vedi la tua radiografia. Servono per prenotare la call con un consulente.</p>`, `${base}/ecco-numeri`, true)}
+${testa(html`${lastra('vista', 'Quasi fatta', '5 di 5 aree', mappaAree(r, { priorita: true }))}<h1>I tuoi dati</h1><p class="sotto">Ultimo passo, poi vedi la tua radiografia. Servono per prenotare la call con un consulente.</p>`, `${base}/ecco-numeri`)}
 <main class="av-corpo av-pila">
 ${primo !== undefined && avviso('errore', 'Non ho salvato i tuoi dati', 'Guarda i campi segnati qui sotto.')}
 <form id="f" method="post" action="${base}/dati" class="av-pila domande">
@@ -406,13 +405,13 @@ export type MessaggioPrenota = 'preso' | 'manca' | 'calendario' | 'errore' | 'li
  * in pillole grandi. `orari` null = il calendario non si è potuto leggere: si dice, senza orari inventati, e c'è «Riprova».
  * `mio` è l'orario già prenotato dal lead (nel cookie): scegliendone un altro si sposta lo stesso appuntamento.
  */
-export function paginaPrenota(base: string, o: { configurata: boolean; orari: Temporal.PlainDateTime[] | null; mio: Temporal.PlainDateTime | null; messaggio: MessaggioPrenota | null }): Html {
+export function paginaPrenota(base: string, r: Risposte, o: { configurata: boolean; orari: Temporal.PlainDateTime[] | null; mio: Temporal.PlainDateTime | null; messaggio: MessaggioPrenota | null }): Html {
   const { orari, mio, messaggio } = o;
   const scelto = mio === null ? null : mio.toString({ smallestUnit: 'minute' });
   const giorni = Map.groupBy(orari ?? [], (x) => x.toPlainDate().toString());
   const riprova = html`<a class="av-btn riprova" href="${base}/prenota">${icona('calendario')}Riprova</a>`;
   return guscio(messaggio !== null && messaggio !== 'vuoto' ? 'Da rifare: prenota la call' : 'Prenota la call', html`<div class="av-app av-prenota">
-${testa(html`<h1>Prenota la call</h1><p>${MINUTI_CALL} minuti, gratuita. Orari di Roma.</p>`, `${base}/risultato`, true)}
+${testa(html`${lastra('ok', 'Radiografia pronta', '5 di 5 aree', mappaAree(r, { priorita: true }))}<h1>Prenota la call</h1><p>${MINUTI_CALL} minuti, gratuita. Orari di Roma.</p>`, `${base}/risultato`)}
 <main class="av-corpo av-pila prenota-pagina">
 ${!o.configurata && avviso('attesa', 'La prenotazione non è ancora attiva', 'Per fissare la call scrivi a info@abbigliamentovincente.com: la tua radiografia ce l’abbiamo già.')}
 ${messaggio === 'preso' && avviso('errore', 'Questo orario è appena stato preso', 'Scegline un altro qui sotto.')}

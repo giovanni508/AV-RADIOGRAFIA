@@ -265,19 +265,22 @@ test('il 3D c’è su ogni schermata (poster sempre, video che gira se si può),
         const hb = h1?.getBoundingClientRect();
         // il testo che il 3D non deve coprire: titoli, risposte, nomi e stati delle aree, testi
         const coperti = !sb ? [] : [...document.querySelectorAll('main h1, main h2, main p, main .scelta, main .av-scelta, .area-nome, .area-stato, .lettura span, .spunto, .perche')].filter((e) => {
-          if (e.closest('.scena') || getComputedStyle(e).visibility === 'hidden') return false;
+          if (e.closest('.scena') || getComputedStyle(e).visibility === 'hidden' || e.getBoundingClientRect().width <= 2) return false; // (le parole solo per la voce, larghe 1 px, non contano)
           const r = document.createRange();
           r.selectNodeContents(e);
           return [...r.getClientRects()].some((x) => x.width > 0 && x.right > sb.left + 2 && x.left < sb.right - 2 && x.bottom > sb.top + 2 && x.top < sb.bottom - 2);
         }).map((e) => (e.textContent ?? '').trim().slice(0, 24));
         return {
-          scena: sb ? { w: sb.width, h: sb.height, visibile: getComputedStyle(s as Element).display !== 'none' && sb.width > 40 } : null,
+          scena: sb ? { w: sb.width, h: sb.height, centro: sb.left + sb.width / 2, lastraAlta: document.querySelector('.av-testa .lastra')?.getBoundingClientRect().height ?? null, visibile: getComputedStyle(s as Element).display !== 'none' && sb.width > 40 } : null,
           logoCentro: logo ? logo.left + logo.width / 2 : null, larghezza: innerWidth, coperti,
           titoloCentrato: h1 ? getComputedStyle(h1).textAlign : null, titoloCentro: hb ? hb.left + hb.width / 2 : null,
         };
       });
       assert.ok(m.scena?.visibile, `${dove}: manca il 3D`);
-      assert.deepEqual(m.coperti, [], `${dove}: il 3D copre il testo`);
+      assert.deepEqual(m.coperti, [], `${dove}: il 3D copre il testo (${larghezza}×${altezza})`);
+      assert.ok(m.scena.centro > m.larghezza * 0.6, `${dove}: il 3D non sta a destra (centro a ${m.scena.centro})`);
+      if (m.scena.lastraAlta !== null) assert.ok(m.scena.lastraAlta <= 200, `${dove}: la lastra in testata è alta ${m.scena.lastraAlta} px (il 3D a destra non deve alzarla)`);
+      assert.ok(m.scena.w >= 64, `${dove}: il 3D è troppo piccolo (${m.scena.w})`);
       assert.ok(m.logoCentro !== null && Math.abs(m.logoCentro - m.larghezza / 2) <= 2, `${dove}: il logo non è al centro (${m.logoCentro})`);
       assert.equal(m.titoloCentrato, 'center', `${dove}: il titolo non è centrato`);
     }

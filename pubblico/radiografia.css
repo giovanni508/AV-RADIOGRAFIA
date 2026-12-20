@@ -704,3 +704,42 @@ body[data-registro="negozio"] .av-basso--azione{gap:var(--av-4);padding:var(--av
 @media (prefers-contrast:more){.lastra{background-image:none}.area .osso{box-shadow:none!important}.lastra::after{display:none}}
 @media (prefers-reduced-transparency:reduce){.lastra{background-image:none}}
 @media (forced-colors:active){.osso,.barra i,.spia,.avanzamento i,.area-stato::before,button.av-scelta::before{forced-color-adjust:none}.lastra{border:1px solid CanvasText}}
+
+/* ---------- 12. Il 3D a DESTRA (20/12/2026, ritocco dell'utente) ----------
+   Sopra occupava troppa altezza: il video sta nella colonna destra della lastra (e del biglietto), a tutta altezza, e il testo ha la sua colonna a sinistra
+   (riservata con il padding: mai sovrapposti, a nessuna larghezza da 320). Il 3D c'è sempre; con «riduci movimento», risparmio dati o senza JavaScript resta il poster.
+   La lastra delle domande diventa bassa (riga di lettura, barra e cinque vertebre a sinistra, 3D a destra): lo spazio guadagnato va al titolo e alle risposte. */
+.lastra{--scena-w:clamp(84px,30vw,112px);--scena-a:calc(var(--scena-w) * 1.25)}
+.lastra:has(>.scena){padding-right:calc(var(--av-3) + var(--scena-w) + var(--av-3));min-height:calc(var(--scena-a) + 2 * var(--av-3));gap:var(--av-2);align-content:center}
+.lastra>.scena{position:absolute;right:var(--av-3);top:50%;translate:0 -50%;margin:0;z-index:1}
+.lastra .lettura{flex-wrap:wrap;gap:0 var(--av-3);align-items:center}
+.lastra .lettura>span:last-child{margin-left:calc(var(--rx-spia) + 8px)}
+.av-testa .lastra{padding-block:var(--av-3)}
+.av-testa .lastra .aree{--osso-l:26px;--ala:4px;--ico:13px}
+.av-testa .lastra .area{padding-inline:0}
+@media (max-width:359px){.lastra{--scena-w:clamp(72px,28vw,88px)}.av-testa .lastra .aree{--osso-l:22px;--ala:3px;--ico:12px}}
+/* apertura e risultato: la mappa con i nomi occupa la colonna sinistra (nomi che vanno a capo, vertebre un po' più piccole) */
+:is(.apertura,.risultato) .lastra .aree{--osso-l:34px;--ala:5px;--r-osso:7px;--nome:1rem;--stato:.875rem;--colonna:6px}
+:is(.apertura,.risultato) .lastra .area{padding-right:0}
+.risultato .lastra .area-priorita{white-space:normal}
+/* ringraziamento: il 3D sta a destra del check e del foglietto, nel biglietto */
+.b-alto{grid-template-areas:"spunta scena" "foglietto scena" "titolo titolo" "quando quando"}
+.b-alto .scena{position:relative;right:auto;top:auto;translate:none;grid-area:scena;justify-self:end;align-self:center;margin:0;--scena-w:clamp(96px,30vw,124px)}
+.b-alto .foglietto{justify-self:start}
+/* domande: più aria sopra il titolo e fra titolo, «Perché» e risposte (il 3D non sta più sopra: lo spazio va qui) */
+body[data-registro="negozio"] :is(.schermata-domanda,.schermata-spunto).av-corpo{padding-top:var(--av-6)}
+.schermata-domanda .domanda{gap:var(--av-4)}
+.schermata-domanda .scelte{margin-top:var(--av-5)}
+.schermata-domanda .domanda legend{margin-bottom:var(--av-3)}
+:is(.apertura,.risultato) .lastra{--scena-w:clamp(84px,30vw,112px)}
+@media (max-width:359px){:is(.apertura,.risultato) .lastra{--scena-w:clamp(72px,28vw,88px)}}
+.risultato .lastra .aree{--passo:8px}
+.risultato .lastra .area:has(.area-link){padding-right:var(--av-5)}
+.risultato .lastra .area:has(.area-link)::before{right:var(--av-1)}
+.b-alto{gap:var(--av-3) var(--av-3)}
+@media (max-width:359px){
+  :is(.apertura,.risultato) .lastra{--scena-w:68px}
+  :is(.apertura,.risultato) .lastra .aree{--osso-l:24px;--ala:4px;--r-osso:6px;--ico:12px;--nome:.9375rem;--stato:.8125rem;--colonna:4px}
+  :is(.apertura,.risultato) .lastra .area-testi{min-width:0}
+  .risultato .lastra .area:has(.area-link){padding-right:var(--av-4)}
+}
