@@ -23,7 +23,7 @@ const SEGNAPOSTO = 'SEGNAPOSTO';
 function leggi(cartella: URL, nome: string): string | null {
   const f = new URL(nome, cartella);
   if (!existsSync(f)) return null;
-  const t = readFileSync(f, 'utf8').trim();
+  const t = readFileSync(f, 'utf8').replaceAll('\r\n', '\n').trim(); // (un checkout con gli a capo di Windows non cambia i testi)
   return t === '' ? null : t;
 }
 

@@ -208,52 +208,9 @@ export function domandeConsigliate(r: Risposte, c: Conti = calcola(r)): string[]
   return tutte.slice(0, 3);
 }
 
-// ---------- gli orari della call 1 (inventati nel prototipo) ----------
-export const ORA_PRIMA = 10;
-export const ORA_ULTIMA = 17; // l'ultima call parte alle 17 e finisce alle 17:45, dentro la fascia 10-18
-export const GIORNI_AVANTI = 7;
+// ---------- la call 1 ----------
+/** La durata della call 1 in minuti (la stessa del calendario di GoHighLevel). */
 export const MINUTI_CALL = 45;
-
-export function giornoARoma(adesso: Temporal.Instant): Temporal.PlainDate {
-  return adesso.toZonedDateTimeISO(ROMA).toPlainDate();
-}
-
-/** Dal giorno dopo, per 7 giorni, lunedì-sabato, ogni ora dalle 10 alle 17. Ora di Roma. */
-export function orari(adesso: Temporal.Instant): Temporal.PlainDateTime[] {
-  const domani = giornoARoma(adesso).add({ days: 1 });
-  const tutti: Temporal.PlainDateTime[] = [];
-  for (let g = 0; g < GIORNI_AVANTI; g++) {
-    const giorno = domani.add({ days: g });
-    if (giorno.dayOfWeek === 7) continue;
-    for (let ora = ORA_PRIMA; ora <= ORA_ULTIMA; ora++) tutti.push(giorno.toPlainDateTime({ hour: ora }));
-  }
-  return tutti;
-}
-
-/** «2026-12-09T11:00» → un orario della lista di adesso, altrimenti null. */
-export function leggiOrario(testo: string, adesso: Temporal.Instant): Temporal.PlainDateTime | null {
-  if (!/^\d{4}-\d{2}-\d{2}T\d{2}:00$/.test(testo)) return null;
-  return orari(adesso).find((o) => chiaveOrario(o) === testo) ?? null;
-}
-
-export const chiaveOrario = (o: Temporal.PlainDateTime) => o.toString({ smallestUnit: 'minute' });
-
-/**
- * Con GoHighLevel gli orari li decide il suo calendario (anche alle :30): «2026-12-09T11:30» vale se è un orario vero
- * dal giorno dopo per 7 giorni, ora di Roma. Se è ancora libero lo dice GoHighLevel, al momento di prenotare.
- */
-export function leggiOrarioLibero(testo: string, adesso: Temporal.Instant): Temporal.PlainDateTime | null {
-  if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(testo)) return null;
-  let o: Temporal.PlainDateTime;
-  try {
-    o = Temporal.PlainDateTime.from(testo, { overflow: 'reject' });
-  } catch {
-    return null;
-  }
-  const domani = giornoARoma(adesso).add({ days: 1 });
-  const giorno = o.toPlainDate();
-  return Temporal.PlainDate.compare(giorno, domani) >= 0 && Temporal.PlainDate.compare(giorno, domani.add({ days: GIORNI_AVANTI })) < 0 ? o : null;
-}
 
 const GIORNI = ['lun', 'mar', 'mer', 'gio', 'ven', 'sab', 'dom'];
 const MESI = ['gennaio', 'febbraio', 'marzo', 'aprile', 'maggio', 'giugno', 'luglio', 'agosto', 'settembre', 'ottobre', 'novembre', 'dicembre'];
@@ -268,10 +225,4 @@ export const ora = (o: Temporal.PlainDateTime) => `${String(o.hour).padStart(2, 
 export function quando(ms: number): string {
   const z = Temporal.Instant.fromEpochMilliseconds(ms).toZonedDateTimeISO(ROMA);
   return `${z.day}/${z.month}/${z.year} alle ${String(z.hour).padStart(2, '0')}:${String(z.minute).padStart(2, '0')}`;
-}
-
-// ---------- accesso alla Regia ----------
-/** Attesa dopo l'ennesimo errore di fila sul codice: dal quinto 1 minuto, poi il doppio, fino a 60. */
-export function attesaMs(errori: number): number {
-  return errori < 5 ? 0 : Math.min(60, 2 ** Math.min(errori - 5, 6)) * 60_000;
 }

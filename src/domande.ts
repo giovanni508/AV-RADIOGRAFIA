@@ -259,7 +259,7 @@ export function valoriDa(r: Risposte): URLSearchParams {
 const euroScritto = (cent: number) => (cent % 100 === 0 ? String(cent / 100) : `${Math.trunc(cent / 100)},${String(cent % 100).padStart(2, '0')}`);
 
 // ---------- dati di contatto, solo per /r/nuova ----------
-export interface Dati { nome: string; negozio: string; citta: string; telefono: string }
+export interface Dati { nome: string; negozio: string; citta: string; telefono: string; email: string }
 
 export function leggiDati(m: URLSearchParams): Letto<Dati> {
   const e: Errori = {};
@@ -274,19 +274,15 @@ export function leggiDati(m: URLSearchParams): Letto<Dati> {
   const citta = testo('citta', 60, 'Scrivi la città.');
   const telefono = leggiTelefono(m.get('telefono') ?? '');
   if (telefono === null) e['telefono'] = 'Scrivi il numero con le cifre, da 8 a 16. Puoi mettere spazi e il + davanti.';
+  const email = leggiEmail(m.get('email') ?? '');
+  if (email === null) e['email'] = 'Scrivi la tua email, per esempio nome@negozio.it.';
   if (m.get('consenso') !== '1') e['consenso'] = 'Senza il tuo consenso non salvo i tuoi dati.';
-  return Object.keys(e).length > 0 || telefono === null ? { errori: e } : { ok: { nome, negozio, citta, telefono } };
+  return Object.keys(e).length > 0 || telefono === null || email === null ? { errori: e } : { ok: { nome, negozio, citta, telefono, email } };
 }
 
-/** Il lead creato dalla Regia: nome, negozio e città. */
-export function leggiLead(m: URLSearchParams): Letto<Omit<Dati, 'telefono'>> {
-  const e: Errori = {};
-  const testo = (nome: string, massimo: number, vuoto: string) => {
-    const t = pulisci(m.get(nome) ?? '');
-    if (!/[\p{L}\p{N}]/u.test(t)) e[nome] = vuoto;
-    else if (t.length > massimo) e[nome] = `È troppo lungo: al massimo ${massimo} caratteri.`;
-    return t;
-  };
-  const dati = { nome: testo('nome', 80, 'Scrivi il nome del lead.'), negozio: testo('negozio', 80, 'Scrivi il nome del negozio.'), citta: testo('citta', 60, 'Scrivi la città.') };
-  return Object.keys(e).length > 0 ? { errori: e } : { ok: dati };
+/** Un'email sensata, in minuscolo, al massimo 120 caratteri: una sola chiocciola, un dominio con almeno un punto, niente spazi né punti doppi. Altrimenti null. */
+export function leggiEmail(testo: string): string | null {
+  const e = pulisci(testo).toLowerCase();
+  if (e.length > 120 || /\s/.test(e) || e.includes('..')) return null;
+  return /^[a-z0-9._%+-]{1,64}@(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+[a-z]{2,24}$/.test(e) && !e.startsWith('.') && !e.includes('.@') ? e : null;
 }

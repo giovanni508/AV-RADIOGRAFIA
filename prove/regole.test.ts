@@ -1,10 +1,10 @@
 // I valori attesi sono quelli calcolati a mano in SPEC.md. Dati inventati.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { leggiDomanda, NESSUNA, PASSI, indirizzo, passoVicino, prossimaDomanda, raggiungibile, type NomeDomanda, type Risposte } from '../src/domande.ts';
+import { leggiDomanda, leggiEmail, NESSUNA, PASSI, indirizzo, passoVicino, prossimaDomanda, raggiungibile, type NomeDomanda, type Risposte } from '../src/domande.ts';
 import { html } from '../src/html.ts';
 import {
-  attesaMs, calcola, circa, domandeConsigliate, e164, esatto, leggiEuro, leggiIntero, leggiOrario, leggiOrarioLibero, leggiTelefono, manca, orarioBreve, orari,
+  calcola, circa, domandeConsigliate, e164, esatto, leggiEuro, leggiIntero, leggiTelefono, manca, orarioBreve,
   pulisci, testoMerce, torna,
 } from '../src/regole.ts';
 
@@ -190,24 +190,14 @@ test('C8 le 3 domande consigliate seguono l’ordine della specifica', () => {
   assert.deepEqual(domandeConsigliate({ ...NESSUNA, priorita: 'ore' }), ['Quali lavori fai tu in negozio che potrebbe fare qualcun altro?']);
 });
 
-test('orari: dal giorno dopo, 7 giorni, lunedì-sabato, 10-17, ora di Roma', () => {
-  const tutti = orari(Temporal.Instant.from('2026-12-08T12:00:00Z')).map(String);
-  assert.equal(tutti.length, 48); // 9-15 dicembre senza domenica 13: 6 giorni × 8
-  assert.equal(tutti[0], '2026-12-09T10:00:00');
-  assert.equal(tutti.at(-1), '2026-12-15T17:00:00');
-  assert.ok(!tutti.some((o) => o.startsWith('2026-12-13')));
-  // Alle 23:30 UTC dell'8 a Roma è già il 9: si parte dal 10.
-  assert.equal(String(orari(Temporal.Instant.from('2026-12-08T23:30:00Z'))[0]), '2026-12-10T10:00:00');
+test('giorno e ora a parole, ora di Roma', () => {
   assert.equal(orarioBreve(Temporal.PlainDateTime.from('2026-12-09T11:00')), 'mer 9 dicembre, 11:00');
-  const adesso = Temporal.Instant.from('2026-12-08T12:00:00Z');
-  assert.equal(String(leggiOrario('2026-12-09T11:00', adesso)), '2026-12-09T11:00:00');
-  for (const t of ['2026-12-13T10:00', '2026-12-09T18:00', '2026-12-09T09:00', '2026-12-08T15:00', '2026-12-16T10:00', '2026-12-09T10:30', 'domani']) assert.equal(leggiOrario(t, adesso), null, t);
+  assert.equal(orarioBreve(Temporal.PlainDateTime.from('2026-12-22T17:45')), 'mar 22 dicembre, 17:45');
 });
 
-test('testo: caratteri invisibili via, accenti salvi; nella pagina diventa innocuo; attese dopo gli errori', () => {
+test('testo: caratteri invisibili via, accenti salvi; nella pagina diventa innocuo', () => {
   assert.equal(pulisci('  Boutique\u0000 Rosa\n\t‮città  '), 'Boutique Rosa città');
   assert.equal(html`<b a="${'"><script>'}">${"l'<i>"}</b>`.testo, '<b a="&quot;&gt;&lt;script&gt;">l&#39;&lt;i&gt;</b>');
-  assert.deepEqual([1, 4, 5, 6, 7, 10, 11, 12].map((n) => attesaMs(n) / 60_000), [0, 0, 1, 2, 4, 32, 60, 60]);
 });
 
 test('telefono E.164 per i doppioni di GoHighLevel: senza prefisso vale +39, lo zero dei fissi resta', () => {
@@ -220,11 +210,10 @@ test('telefono E.164 per i doppioni di GoHighLevel: senza prefisso vale +39, lo 
   for (const [scritto, atteso] of casi) assert.equal(e164(scritto), atteso, scritto);
 });
 
-test('orari di GoHighLevel: anche alle :30, solo dal giorno dopo per 7 giorni, mai date inventate', () => {
-  const adesso = Temporal.Instant.from('2026-12-08T12:00:00Z'); // martedì 8, ora di Roma 13:00
-  assert.equal(leggiOrarioLibero('2026-12-09T10:30', adesso)?.toString(), '2026-12-09T10:30:00');
-  assert.equal(leggiOrarioLibero('2026-12-15T17:45', adesso)?.toString(), '2026-12-15T17:45:00'); // il settimo giorno
-  for (const storto of ['2026-12-08T18:00', '2026-12-16T10:00', '2026-12-09T24:00', '2026-02-30T10:00', '2026-12-09T10:30:00', '2026-12-09 10:30', '']) {
-    assert.equal(leggiOrarioLibero(storto, adesso), null, storto);
+test('email: una sola chiocciola, un dominio con il punto, minuscola, al massimo 120 caratteri; il resto è storto', () => {
+  assert.equal(leggiEmail('Carla.Prova@Esempio.test'), 'carla.prova@esempio.test');
+  assert.equal(leggiEmail('  nome+negozio@sub.dominio.it '), 'nome+negozio@sub.dominio.it');
+  for (const storta of ['', 'a@b', 'a b@c.it', '@c.it', 'a@@c.it', 'a@c..it', '.a@c.it', 'a.@c.it', 'a@c.i', 'a@-c.it', `${'a'.repeat(110)}@c.it`, 'a@c.it, b@d.it', 'a@c.it;b@d.it', 'nome', 'a@c', '<a@c.it>', 'a@c.it>', 'a@c.it\u0000']) {
+    assert.equal(leggiEmail(storta), storta.endsWith('\u0000') ? 'a@c.it' : null, JSON.stringify(storta));
   }
 });

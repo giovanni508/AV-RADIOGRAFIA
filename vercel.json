@@ -14,12 +14,6 @@
       "includeFiles": "dist/contenuti/**"
     }
   },
-  "crons": [
-    {
-      "path": "/cron/coda",
-      "schedule": "17 3 * * *"
-    }
-  ],
   "rewrites": [
     {
       "source": "/(.*)",

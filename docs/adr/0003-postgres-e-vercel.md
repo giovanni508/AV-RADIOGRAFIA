@@ -1,5 +1,7 @@
 # 0003. Online: Postgres su Supabase, Vercel, anti-robot senza servizi esterni
 
+> **Superata il 20/12/2026 da `0004-senza-database.md`**: non c'è più nessun database. Resta come storia.
+
 11/12/2026 · decisa da Mako (fetta «online») · contratto in `SPEC.md`, sezione «Fetta online (11/12/2026)» · passi in `docs/messa-online.md`
 
 ## Contesto

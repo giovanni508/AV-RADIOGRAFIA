@@ -1,77 +1,47 @@
 # Radiografia
 
-Il lead di un negozio risponde dal telefono a una domanda per schermata (al massimo 15). Mentre risponde si accendono le 5 aree del negozio (Vendite, Magazzino, Clienti nuovi, Clienti che tornano, Numeri) e dopo ogni area vede «Ecco cosa vedo», con spunti calcolati solo dalle sue risposte. Alla fine «La tua radiografia» e la prenotazione della call 1. Il consulente lo segue dalla **Regia**. Sul Mac gira con dati inventati; **dall'11/12/2026 è pronta per andare online** (Vercel + Supabase, `docs/messa-online.md`), ma non è ancora online. GoHighLevel è **spento** finché non si riempiono le sue variabili (vedi sotto).
+Il lead di un negozio risponde dal telefono a una domanda per schermata (al massimo 15). Mentre risponde si accendono le 5 aree del negozio (Vendite, Magazzino, Clienti nuovi, Clienti che tornano, Numeri) e dopo ogni area vede «Ecco cosa vedo», con spunti calcolati solo dalle sue risposte. Alla fine lascia i dati col consenso, vede «La tua radiografia», sceglie un orario vero del calendario di GoHighLevel (letto in tempo reale con l'API), prenota e arriva a una pagina di ringraziamento con giorno e ora certi.
 
-- Il lead entra con il suo link personale `/r/<gettone>` (creato dalla Regia) oppure da `/r/nuova` (lascia i dati alla fine, col consenso).
-- La Regia (`/regia`) chiede il codice personale: elenco, contatori, scheda con le 5 aree e gli spunti che il lead ha visto, le risposte, i conti e 3 domande consigliate per la call, crea un link.
+**Dal 20/12/2026 non c'è nessun database.** Lo stato di ogni lead sta in un cookie firmato, i dati partono subito verso un Workflow di GoHighLevel (webhook), gli orari e la prenotazione passano dall'API di GoHighLevel (senza stato: il doppio booking lo impedisce GoHighLevel). Perché: `docs/adr/0004-senza-database.md`; cosa cambia e cosa non c'è più: `SPEC.md`, «Versione senza database (20/12/2026)».
 
-## Accendere
-Doppio clic su `Accendi Radiografia.command`. Accende il database del Mac (Postgres 17 di Homebrew, dati in `dati/pg`, porta 54791 solo su 127.0.0.1), applica le migrazioni che mancano e accende Radiografia. La prima volta crea i dati inventati (Consulente Prova e cinque negozi di esempio); ogni volta mostra il codice della Regia e i link dei lead di prova, e apre http://127.0.0.1:4791/regia.
-Codice e link stanno anche in `dati/codici-di-prova.txt`.
+- Il lead entra da `/` o `/r/nuova` (anche con `?utm_source=&utm_campaign=&cid=` e, per precompilare, `?nome=&negozio=&citta=`). Le pagine sono `/r/<passo>` (`/r/tipo`, `/r/ecco-vendite`, `/r/dati`, `/r/risultato`, `/r/prenota`) più `/grazie` (dove si arriva dopo aver prenotato).
+- Non c'è Regia, né coda, né cron: i consulenti lavorano nel CRM.
 
-Dal telefono **non si apre**: risponde solo a questo Mac. Per vederlo a misura di telefono basta stringere la finestra.
+## Accendere (sul Mac, o su Windows)
+Doppio clic su `Accendi Radiografia.command`, oppure da Terminale, in questa cartella:
+```
+npm start          # = node --env-file-if-exists=.env src/avvio.ts   (Node 26)
+```
+Si apre su http://127.0.0.1:4791/ (cambia con `PORTA=4792`). Dal telefono **non si apre**: risponde solo a questo computer; per vederlo a misura di telefono basta stringere la finestra. L'unica variabile è `GHL_TOKEN` (`.env.example`), ed è facoltativa sul Mac: senza, i tasti «Prenota la call» non si vedono e i cookie sono firmati con una chiave per questo avvio. Il resto (webhook del CRM, sub-account, calendario) sta in `src/costanti.ts`; sul Mac l'invio dei dati al CRM è spento, per non sporcare il CRM vero (si accende con `CRM_WEBHOOK_URL=http://127.0.0.1:<porta>/…` verso un finto CRM). Su Windows con Node 24 serve `node --harmony-temporal src/avvio.ts` (Temporal arriva di serie con Node 26).
 
-Dati che ci sono già, negozi di prova nuovi (come per la v2, il 09/12/2026): `npm run esempio -- --aggiungi` aggiunge solo i negozi che mancano, senza toccare codici, link e radiografie fatte, e scrive i link nuovi in `dati/codici-di-prova.txt`.
-
-## GoHighLevel (dal 10/12/2026, spento finché non si accende)
-Da acceso: chi finisce /r/nuova col consenso diventa un contatto in GoHighLevel (o arricchisce quello che c'è già, senza copie), gli orari e l'appuntamento della call 1 sono quelli del calendario, e un workflow di GoHighLevel può chiedere un link personale per un contatto già nel CRM (`POST /ghl/radiografia`). Regole e casi: `SPEC.md`, sezione «GoHighLevel». Perché così: `docs/adr/0002-collegamento-gohighlevel.md`.
-- **Accendere sul Mac:** copia `.env.example` in `.env`, riempi **tutte** le righe `GHL_` e `RADIOGRAFIA_INDIRIZZO`, spegni e riaccendi. Online le stesse variabili vanno su Vercel. All'accensione il registro dice «GoHighLevel collegato». Con le righe a metà Radiografia non parte e dice quali mancano. **Serve il via di Riccardo**: scrive sul CRM vero.
-- **Spegnere:** svuota o butta `.env`, spegni e riaccendi. Torna come prima, con gli orari inventati.
-- La Regia mostra per ogni radiografia cosa è partito verso GoHighLevel (in coda, inviato, errore col motivo). Dopo aver sistemato un errore (token sbagliato, per esempio): `npm run gestione -- riprova-invii`.
-- Il webhook non arriva su questo Mac (risponde solo a 127.0.0.1): funziona online, su `https://radiografia.abbigliamentovincente.com/ghl/radiografia`.
+Le prove (`npm test`) usano un finto CRM e un finto GoHighLevel locali (`prove/aiuti.ts`): nessuna prova chiama il CRM vero.
 
 ## Spegnere
-Doppio clic su `Spegni Radiografia.command`: spegne Radiografia e il database del Mac. I dati restano in `dati/pg`.
+Doppio clic su `Spegni Radiografia.command` (o Ctrl+C nel Terminale). Non c'è altro da spegnere.
 
-## Online (pronta, non ancora accesa)
-- Dove: Vercel (regione `dub1`, si parte Hobby) + Supabase free (Irlanda, `eu-west-1`; decisione di Riccardo del 14/12/2026 «intanto iniziamo così»), su `https://radiografia.abbigliamentovincente.com`. Perché così: `docs/adr/0003-postgres-e-vercel.md`. I passi, in ordine, con chi li fa: `docs/messa-online.md`.
-- Online la Regia non c'è (il suo accesso a codice vale solo sul Mac). Senza informativa e titolare veri in `contenuti/` la produzione non accetta dati personali e lo dice.
-- Le tabelle nascono da `supabase/migrations` (`npm run migra` con `DATABASE_URL_ADMIN`, o incollate nell'editor SQL di Supabase). L'app non migra mai da sola: all'avvio controlla di conoscere l'ultima versione.
-- Tornare indietro online: «Instant Rollback» di Vercel; per spegnere, pausa del progetto su Vercel.
-
-## Tornare indietro
-- **Copia fatta prima della fetta online (SQLite):** `~/progetti/radiografia-copia-prima-online` (11/12/2026), codice e dati di prima. I dati inventati del prototipo SQLite restano anche in `dati/sqlite-prima-online/`.
-- **Copia:** spegni, poi duplica la cartella `dati`. Per ripristinare: spegni e rimetti la copia al suo posto. Attenzione: `dati/codici-di-prova.txt` contiene in chiaro il codice di prova della Regia e i link dei lead di prova; prima di usare dati veri va tolto, insieme a «Consulente Prova» (`npm run gestione -- spegni "Consulente Prova"`).
-- **Copia fatta prima di GoHighLevel:** `~/progetti/radiografia-dati-copia-prima-ghl` (11/12/2026). La prima accensione dopo il collegamento porta il database alla versione 2 (stesse righe, tabelle nuove per gli invii): per tornare alla versione di prima si rimette questa copia, col codice di prima.
-- **Copia fatta prima della v2:** `dati-copia-09-12-2026-prima-della-v2` (dati di prima del 09/12/2026, senza il Negozio Esempio Cinque). La v2 legge lo stesso database senza cambiarlo. Il codice della v1 non è stato conservato (il progetto non è in git).
-- **Ripartire da zero:** spegni, sposta la cartella `dati` altrove, accendi.
-- **Togliere tutto:** spegni e butta questa cartella. Non c'è altro in giro per il Mac.
-
-## Codici della Regia (dal Terminale, in questa cartella)
-```
-npm run gestione -- elenco
-npm run gestione -- persona "Carla Prova"
-npm run gestione -- codice "Carla Prova"
-npm run gestione -- spegni "Carla Prova"
-```
-Un codice si vede solo quando nasce. Se si perde, se ne dà uno nuovo. Lo stesso vale per i link dei lead: si vedono una volta sola.
+## Online (pronta)
+Vercel. **Una sola variabile: `GHL_TOKEN`** (la Private Integration di GoHighLevel). Passi: `docs/messa-online.md`. Tornare indietro: «Instant Rollback» di Vercel; per spegnere, pausa del progetto. Senza informativa e titolare veri in `contenuti/` la produzione non accetta dati personali e lo dice.
 
 ## Per chi ci mette le mani
-Node 26 e un pacchetto, `postgres` (il collegamento al database). Per le prove: `npm ci`, poi `npm run typecheck`, `npm run lint`, `npm test`: accende da sé un Postgres 17 usa e getta (Homebrew, `PG_BIN` per un'altra cartella) e usa il Chromium che Playwright ha già sul Mac. `npm run build` compila in `dist/` quello che gira su Vercel.
-Cosa deve fare e perché: `SPEC.md` (con le ipotesi da confermare e cosa cambia per andare online). Scelte di base: `docs/adr/0001-base-e-accesso.md`. Classi e stati delle pagine per chi ridisegna lo stile: `docs/markup-v2.md`. I video dei suoni si rifanno con `node design/video-suoni.mjs` (porta 4793 o PORTA_VIDEO, database temporaneo, serve ffmpeg). 
+Node 26 e **nessun pacchetto** a runtime. Per le prove: `npm ci`, poi `npm run typecheck`, `npm run lint`, `npm test` (`node --test prove/*.test.ts`: nessun database da accendere; per le prove nel browser serve un Chrome/Chromium, `CHROMIUM_PATH` se non è quello di Playwright sul Mac). `npm run build` compila in `dist/` quello che gira su Vercel.
+Cosa deve fare e perché: `SPEC.md`. Scelte di base: `docs/adr/`. Classi e stati delle pagine per chi ridisegna lo stile: `docs/markup-v2.md`. Contratto dei dati verso il CRM: `docs/crm-webhook.md`.
 
 | File | Cosa contiene |
 |---|---|
-| `src/domande.ts` | le domande (una per schermata), le 5 aree, il percorso, lo schema dei moduli |
-| `src/regole.ts` | i conti, «torna», le domande consigliate, gli orari: funzioni pure |
+| `src/domande.ts` | le domande (una per schermata), le 5 aree, il percorso, lo schema dei moduli (dati e email compresi) |
+| `src/regole.ts` | i conti, «torna», le domande consigliate: funzioni pure |
 | `src/spunti.ts` | stati delle aree, spunti, i 3 più forti, «Cosa vediamo insieme in call»: funzioni pure |
-| `src/radiografie.ts` | unica porta verso radiografie, risposte e prenotazioni |
-| `src/calendario.ts` | il file .ics della call prenotata («Aggiungi al calendario»), generato al volo |
-| `src/ghl.ts` | configurazione e tutte le chiamate a GoHighLevel, con scadenza e risposte controllate |
-| `src/invii.ts` | la coda degli invii verso GoHighLevel, la nota col riassunto, la prenotazione nel calendario |
-| `supabase/migrations/` | lo schema del database, in ordine (Postgres, Supabase) |
-| `src/database.ts`, `src/migra.ts`, `src/locale.ts` | il collegamento a Postgres, le migrazioni, il database del Mac |
-| `src/config.ts`, `src/contenuti.ts` | variabili d'ambiente controllate all'avvio; titolare, informativa e consenso da `contenuti/` |
-| `src/vercel.ts`, `api/index.js`, `vercel.json` | la funzione di Vercel e la sua configurazione |
-| `src/attribuzione.ts` | da quale campagna arriva il lead (utm) e quali schermate vede (funnel) |
-| `prove/postgres.ts` | il Postgres usa e getta delle prove |
-| `prove/finto-ghl.ts` | il finto GoHighLevel delle prove: nessuna prova chiama quello vero |
-| `src/accesso.ts` | codici e sessioni della Regia |
-| `src/server.ts`, `src/pagine-lead.ts`, `src/pagine-regia.ts` | richieste e pagine |
-| `docs/sqlite-in-pensione/` | lo schema SQLite del prototipo, per la storia |
+| `src/stato.ts` | lo stato di un lead nel cookie firmato (formato compatto, firma, scadenza, ingresso da utm/cid) |
+| `src/webhook.ts` | il payload verso il CRM (funzione pura) e l'invio con scadenza e secondo tentativo |
+| `src/ghl.ts` | il cliente dell'API di GoHighLevel, senza stato: orari liberi, contatto (upsert), appuntamento (crea, sposta) |
+| `src/costanti.ts` | le costanti: webhook del CRM, sub-account, calendario |
+| `src/calendario.ts` | il file .ics e la lettura severa di `?inizio=` (ripiego di `/grazie` senza cookie) |
+| `src/config.ts`, `src/contenuti.ts` | configurazione controllata all'avvio (chiave del cookie derivata da `GHL_TOKEN`); titolare, informativa e consenso da `contenuti/` |
+| `src/server.ts`, `src/pagine-lead.ts`, `src/pezzi.ts` | richieste, pagine, pezzi comuni |
+| `src/avvio.ts`, `src/vercel.ts`, `api/index.js`, `vercel.json` | l'avvio sul Mac e la funzione di Vercel |
+| `pubblico/` | stile, script, font, loghi, il 3D (`media/`) e le orb (`vendor/`) |
 
 ## Cosa non è in questo repository
-- `dati/` e `dati-copia-*/`: database, log, password e codici di prova (restano solo sul Mac).
-- `.env` (le variabili vere): nel repository c'è solo `.env.example`, con i nomi e senza valori. Online le variabili stanno su Vercel.
+- `.env` (le variabili vere): nel repository c'è solo `.env.example`. Online le variabili stanno su Vercel.
 - `node_modules/`, `dist/` e `.vercel/`: si rifanno con `npm install` e `npm run build`.
-- `design/schermate/` (circa 25 MB di immagini e video di prova del design) e `design/backup-prima-v3/`: restano solo in locale.
+- `design/schermate/` e `design/backup-prima-v3/`: restano solo in locale.

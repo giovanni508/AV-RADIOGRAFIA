@@ -555,24 +555,6 @@ body[data-registro="negozio"] .av-scelta input:is([type="checkbox"],[type="radio
   background-image:radial-gradient(100% 100% at 50% -20%,rgb(47 124 246/.45),transparent 70%),linear-gradient(var(--rx-schermo-filo) 1px,transparent 1px),linear-gradient(90deg,var(--rx-schermo-filo) 1px,transparent 1px);background-size:auto,100% 18px,18px 100%;
   box-shadow:var(--rx-ombra-m);color:var(--rx-luce)}
 .attesa-targa canvas{display:block;width:72px;height:72px}
-/* la scena 3D: il loop di Blender (la colonna delle 5 vertebre, 540×720, sfondo identico alla lastra) a destra, dietro le aree. Solo apertura e risultato.
-   Non prende spazio: sta dentro la lastra, in posizione assoluta. Il video si fonde con `screen` (il suo nero è il nero della lastra: niente bordi) e sfuma a sinistra
-   (la maschera, non un velo: la griglia resta). Finché non gira (o non gira mai: riduci movimento, risparmio dati, senza JavaScript, iPhone a basso consumo)
-   c'è il poster, identico al primo fotogramma, senza buchi. Se i file mancano il server non scrive nemmeno il markup */
-.scena{position:absolute;inset:0 0 0 auto;z-index:-1;width:min(31cqw,calc(100cqw + 20px - var(--testo-fine,248px)));overflow:hidden;pointer-events:none}
-.scena video{display:block;width:100%;height:100%;object-fit:cover;object-position:50% 50%;mix-blend-mode:screen;-webkit-mask-image:linear-gradient(90deg,transparent 0,#000 24%),linear-gradient(180deg,transparent 0,#000 14%,#000 86%,transparent 100%);-webkit-mask-composite:source-in;mask-image:linear-gradient(90deg,transparent 0,#000 24%),linear-gradient(180deg,transparent 0,#000 14%,#000 86%,transparent 100%);mask-composite:intersect}
-.lastra:has(>.scena)::before{opacity:.8}
-/* la lastra è un contenitore: la scena misura lo spazio che il testo lascia (cqw è la larghezza senza il padding: 16 + 16 − 12 di respiro = 20 px), e sparisce se non ce n'è (sotto 84 px il capo non si legge) */
-.lastra{container-type:inline-size}
-.apertura{--testo-fine:244px}
-.risultato{--testo-fine:252px}
-@container (max-width:299px){.scena{display:none}}
-/* con le aree già accese (apertura di una radiografia iniziata) le parole di stato stanno a destra e il capo 3D non c'è: niente testo sotto il video, mai */
-.lastra[data-lettura="vista"] .scena{display:none}
-.lastra[data-lettura="vista"]:has(>.scena) .aree-nota{max-width:none}
-.lastra:has(>.scena) .aree-nota{max-width:var(--testo-fine,244px)}
-.risultato .scena{width:min(37cqw,calc(100cqw + 20px - var(--testo-fine,252px)))}
-.risultato .scena video{object-fit:contain;object-position:50% 42%}
 @keyframes rx-vela{from{opacity:0}}
 @media (prefers-reduced-motion:reduce){.attesa-pagina{animation:none}}
 
@@ -625,70 +607,99 @@ body[data-registro="negozio"] .av-scelta input:is([type="checkbox"],[type="radio
 /* niente parole sole in fondo a una riga: i testi che non sono <p> (spunti, righe in call, passi) vanno a capo come i paragrafi */
 .spunto,.spunto-testo,.righe-call>li,.passi-grazie span,.dettagli li{text-wrap:pretty}
 
-/* ---------- 11. Altezze corte e testo più stretto (20/12/2026, rifinitura) ----------
-   Il vincolo duro è 390×844. Sotto, ogni schermata di domanda e di «Ecco cosa vedo» deve stare senza scorrere almeno a 360×740 e 375×667:
-   si stringono padding e gap sulla scala (4/8/12/16), le risposte restano ≥ 44 px, e sotto i 700 px la mappa in testata diventa una riga di
-   5 vertebre (l'icona dice lo stato, la parola resta per la voce, il nome dell'area di adesso sta nella riga di lettura). */
-/* nel risultato il testo delle aree prende meno larghezza, così il capo 3D a destra non lo tocca mai */
-.risultato .aree{--osso-l:44px;--ala:7px;--r-osso:8px;--nome:1.0625rem;--stato:.9375rem}
-.av-lavoro .aree{--osso-l:52px;--ala:8px;--r-osso:10px;--nome:var(--av-t-l);--stato:var(--av-t-m)}
+/* ---------- 11. Feedback del 20/12/2026: 3D su ogni schermata, logo e titoli al centro, più respiro ----------
+   Il 3D (il loop di Blender, 540×720, sfondo identico alla lastra) sta in una finestra 3:4 al centro, in colonna: in cima alla mappa delle aree, nel
+   biglietto del ringraziamento, da solo nella testata di dati e prenotazione. Mai sopra il testo, quindi mai sotto un'altra riga: niente sovrapposizioni
+   a nessuna larghezza. Dove non gira (riduci movimento, risparmio dati, senza JavaScript) c'è il poster. Su telefono il marchio e i titoli stanno al centro.
+   Le schermate possono scorrere un poco: contano il respiro e il pulsante principale, che resta in vista nella barra in basso (sticky, con la safe-area). */
+.scena{position:relative;width:var(--scena-w,96px);aspect-ratio:4/5;margin:0 auto;overflow:hidden;pointer-events:none}
+.scena video{display:block;width:100%;height:100%;object-fit:cover;object-position:50% 46%;transform:scale(1.5);mix-blend-mode:lighten;-webkit-mask-image:radial-gradient(ellipse 50% 50% at 50% 50%,#000 66%,transparent 100%);mask-image:radial-gradient(ellipse 50% 50% at 50% 50%,#000 66%,transparent 100%)}
+.lastra{--scena-w:clamp(80px,22vw,96px)}
+:is(.apertura,.risultato) .lastra{--scena-w:clamp(136px,40vw,176px)}
+.lastra--solo{justify-items:center;margin:0;padding:var(--av-3)}
+.lastra:has(>.scena){gap:var(--av-3)}
+.b-alto .scena{grid-area:scena;justify-self:center;--scena-w:clamp(96px,28vw,120px);margin-bottom:var(--av-2)}
+.b-alto{grid-template-areas:"scena scena" "spunta foglietto" "titolo titolo" "quando quando"}
 
-@media (max-height:830px){
-  body[data-registro="negozio"] .av-testa{padding-top:0}
-  body[data-registro="negozio"] .av-testa-riga{min-height:48px}
-  body[data-registro="negozio"] .av-testa .lastra{gap:var(--av-1);padding-block:var(--av-2)}
-  body[data-registro="negozio"] .av-testa .aree{--riga:22px;--osso-a:18px;--passo:2px;--nome:.9375rem}
-  body[data-registro="negozio"] .av-testa .avanzamento{padding-bottom:var(--av-1)}
-  body[data-registro="negozio"] .schermata-domanda{padding-top:var(--av-1)}
-  body[data-registro="negozio"] :is(.schermata-domanda,.schermata-spunto).av-corpo{padding-top:var(--av-2);padding-bottom:var(--av-2)}
-  .domande{gap:var(--av-2)}
-  .domanda{gap:var(--av-1)}
-  .domanda .d{font-size:1.375rem;line-height:1.1}
-  .perche{padding:var(--av-1) var(--av-3);font-size:.875rem;line-height:1.35}
-  .domanda>.av-aiuto{font-size:var(--av-t-xs)}
-  .scelte{gap:var(--av-2)}
-  body[data-registro="negozio"] .scelte .av-scelta{min-height:52px;padding-block:var(--av-1)}
-  body[data-registro="negozio"] .scelte:has(>:nth-child(6)){gap:var(--av-1)}
-  body[data-registro="negozio"] .scelte:has(>:nth-child(6)) .av-scelta{min-height:46px}
-  .numero input{min-height:56px;font-size:1.75rem}
-  body[data-registro="negozio"] .av-basso--azione{padding-top:var(--av-1);padding-bottom:calc(var(--av-2) + env(safe-area-inset-bottom,0px))}
-  .av-basso--azione .av-btn{min-height:48px}
-  .schermata-spunto{gap:var(--av-2)}
-  .schermata-spunto h1{font-size:1.5rem}
-  .schermata-spunto .spunti{padding:var(--av-4)}
-  .spunto-area{gap:var(--av-2)}
-  .apertura{gap:var(--av-2)}
-  body:has(.apertura) .av-testa h1{font-size:clamp(1.5rem,1.1rem + 2vw,2rem);margin-top:var(--av-1)}
-  .apertura .aree{--riga:26px;--osso-a:22px}
-  .apertura>p{font-size:.9375rem;line-height:1.4}
-  .come li{padding:var(--av-1)}
-  .come-n{width:20px;height:20px}
+/* «Suoni» sempre tondo da 44 px sul telefono (anche senza «Indietro»): la parola resta per la voce */
+@media (max-width:599px){
+  .av-testa-riga .suoni{width:44px;padding:0;justify-content:center}
+  .av-testa-riga .suoni::before{display:none}
+  .av-testa-riga .suoni-testo{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
 }
-@media (max-height:780px){
-  .av-testa .avanzamento{display:none}
-  body[data-registro="negozio"] .scelte:has(>:nth-child(6)) .av-scelta{min-height:44px}
-  body[data-registro="negozio"] .av-testa h1.nome-lungo{font-size:var(--av-t-l);line-height:1.15}
+.lettura>span:last-child{white-space:nowrap}
+/* testata: il marchio al centro geometrico, «Indietro» e «Suoni» ai lati (non lo spostano) */
+body[data-registro="negozio"] .av-testa-riga{display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);align-items:center;justify-items:center;gap:var(--av-3);min-height:64px}
+body[data-registro="negozio"] .av-testa .marchio-cornice,body[data-registro="negozio"] .av-testa .marchio-cornice:first-child,body[data-registro="negozio"] .av-testa-riga .indietro+.marchio-cornice{grid-column:2;grid-row:1;justify-self:center;margin:0}
+body[data-registro="negozio"] .av-testa-riga>.indietro{grid-column:1;grid-row:1;justify-self:start}
+body[data-registro="negozio"] .av-testa-riga>.suoni{grid-column:3;grid-row:1;justify-self:end;order:0}
+
+/* la mappa in testata (domande, «Ecco cosa vedo»): cinque vertebre in fila sotto il 3D; l'icona dice lo stato, nomi e parole restano per la voce */
+.av-testa .lastra{padding:var(--av-3) var(--av-3) var(--av-4)}
+.av-testa .aree{grid-auto-flow:column;grid-template-columns:repeat(5,minmax(0,1fr));gap:var(--av-1)}
+.av-testa .area{grid-template-columns:minmax(0,1fr);justify-items:center;min-height:0;padding:var(--av-2) 0;border-radius:14px}
+.av-testa .area::after{display:none}
+.av-testa .osso{margin:0}
+.av-testa .area-testi{display:block;min-height:0}
+.av-testa .area-nome,.av-testa .area-stato{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+.av-testa .area-priorita{position:absolute;top:0;right:var(--av-1)}
+.av-testa .area[aria-current]{box-shadow:none}
+
+/* titoli e testi al centro su telefono; sul computer ognuno tiene il suo posto */
+@media (max-width:899px){
+  body[data-registro="negozio"] :is(.av-testa,main) :is(h1,h2){text-align:center}
+  body[data-registro="negozio"] .av-testa p:not(.lettura),.perche,.spunto-area,.messaggio p,.grazie .quando,.apertura>p,.prenota>p,.non-vedi{text-align:center}
+  .spunto-area,.riepilogo{justify-content:center}
+  .domanda legend{display:block;width:100%;text-align:center}
 }
-@media (max-height:700px){
-  body[data-registro="negozio"] .av-testa h1.nome-lungo{font-size:1.125rem}
-  .apertura{gap:var(--av-1)}
-  .apertura .aree{--riga:24px;--osso-a:20px}
-  .apertura .lastra{padding-block:var(--av-2)}
-  body[data-registro="negozio"] .av-testa .lastra{padding-inline:var(--av-3)}
-  .come{display:none}
-  .apertura>p{font-size:.875rem;line-height:1.3}
-  /* la mappa in testata: cinque vertebre in fila, senza i nomi (restano per la voce); l'area di adesso è nominata nella riga di lettura */
-  .av-testa .aree{grid-auto-flow:column;grid-template-columns:repeat(5,minmax(0,1fr));gap:var(--av-1)}
-  .av-testa .area{grid-template-columns:minmax(0,1fr);justify-items:center;min-height:0;padding:var(--av-1) 0}
-  .av-testa .area::after{display:none}
-  .av-testa .osso{margin:0}
-  .av-testa .area-testi{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
-  .av-testa .area[aria-current]{box-shadow:none}
-  body[data-registro="negozio"] .av-testa .scelte{}
-  body[data-registro="negozio"] .scelte .av-scelta{min-height:48px}
-  body[data-registro="negozio"] .scelte:has(>:nth-child(6)) .av-scelta{min-height:44px}
-  .perche{padding:var(--av-1) var(--av-2)}
-}
+
+/* respiro: le risposte e i pulsanti non sono più attaccati; titolo, «Perché» e risposte hanno la loro aria */
+body[data-registro="negozio"] .av-corpo{padding:var(--av-5) var(--av-4) var(--av-6)}
+body[data-registro="negozio"] :is(.schermata-domanda,.schermata-spunto).av-corpo{padding-top:var(--av-5);padding-bottom:var(--av-5)}
+body[data-registro="negozio"] .av-testa h1{margin:var(--av-4) 0 var(--av-2)}
+body[data-registro="negozio"] .av-testa p{font-size:var(--av-t-m)}
+.schermata-domanda>.domande{margin-block:auto}
+.domande{gap:var(--av-5)}
+.domanda{gap:var(--av-4)}
+.domanda legend{margin-bottom:var(--av-4)}
+.domanda .d{margin:0;font-size:clamp(1.5rem,1.25rem + 1.2vw,1.875rem);line-height:1.15}
+.perche{padding:var(--av-3) var(--av-4);font-size:var(--av-t-m);line-height:1.45}
+.domanda>.av-aiuto{font-size:var(--av-t-s)}
+.scelte,body[data-registro="negozio"] .scelte:has(>:nth-child(6)){gap:var(--av-4);margin-top:var(--av-3)}
+body[data-registro="negozio"] .scelte .av-scelta,body[data-registro="negozio"] .scelte:has(>:nth-child(6)) .av-scelta{min-height:60px;padding-block:var(--av-2);font-size:1.125rem}
+body[data-registro="negozio"] .scelte:has(>:nth-child(6)) .av-scelta{min-height:56px}
+.numero input{min-height:64px;font-size:2rem}
+.schermata-spunto{gap:var(--av-4)}
+.schermata-spunto .spunti{padding:var(--av-5) var(--av-4)}
+.apertura{gap:var(--av-5)}
+.apertura>p{font-size:var(--av-t-l);line-height:1.5}
+.come{gap:var(--av-3)}
+.riepilogo{gap:var(--av-3)}
+.risultato,.risultato>.fermo,.risultato>.scorre{gap:var(--av-6)}
+.prenota{gap:var(--av-4)}
+.grazie{gap:var(--av-6)}
+.grazie-azioni{gap:var(--av-4)}
+.passi-grazie{gap:var(--av-5)}
+.informativa{margin-top:var(--av-2)}
+body[data-registro="negozio"] .av-campo,body[data-registro="negozio"] .domande.av-pila{gap:var(--av-2)}
+body[data-registro="negozio"] .av-pila>.av-campo{margin-bottom:var(--av-2)}
+
+/* barra azione: separata dal contenuto, con aria sopra e la safe-area sotto, sempre in vista; due pulsanti con 16 px in mezzo */
+body[data-registro="negozio"] .av-basso--azione{gap:var(--av-4);padding:var(--av-4) var(--av-4) calc(var(--av-4) + env(safe-area-inset-bottom,0px));background:var(--av-sfondo);box-shadow:0 -14px 24px -16px rgb(1 32 74/.3)}
+.av-basso--azione .av-btn{min-height:56px;font-size:var(--av-t-l)}
+
+/* prenotazione: gli orari veri del calendario, giorno per giorno, in pillole grandi e distanziate */
+.prenota-pagina{gap:var(--av-5)}
+.orari{gap:var(--av-6)}
+.giorno .ore{grid-template-columns:repeat(auto-fill,minmax(6.5rem,1fr));gap:var(--av-3)}
+.hai-prenotato{margin:0;text-align:center;font-size:var(--av-t-m)}
+.riprova{align-self:center;min-height:56px;padding-inline:var(--av-6)}
+.av-vuoto{text-align:center;padding:var(--av-6) var(--av-4)}
+
+/* nel risultato il testo delle aree: nomi a 17 px, vertebre da 44 px */
+.risultato .aree{--osso-l:44px;--ala:7px;--r-osso:8px;--nome:1.0625rem;--stato:.9375rem}
+.apertura .aree{--riga:28px;--osso-a:24px;--osso-l:38px;--ala:6px;--nome:1.0625rem;--colonna:var(--av-3)}
+
 /* più contrasto o meno trasparenza: niente griglia né bagliore */
 @media (prefers-contrast:more){.lastra{background-image:none}.area .osso{box-shadow:none!important}.lastra::after{display:none}}
 @media (prefers-reduced-transparency:reduce){.lastra{background-image:none}}

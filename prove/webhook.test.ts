@@ -1,13 +1,11 @@
 // Il webhook verso il CRM (20/12/2026). Il payload è una funzione pura: si guarda campo per campo con l'esempio di SPEC.md (Negozio Esempio Tre).
-// La coda e le rotte girano col server vero e il database vero, con la rete finta: nessuna prova chiama il CRM vero. Dati inventati.
+// L'invio gira con un finto CRM locale (prove/aiuti.ts); il flusso intero, col server, è in prove/server.test.ts. Dati inventati.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { NESSUNA, type Risposte } from '../src/domande.ts';
-import { righe } from '../src/database.ts';
-import type { Radiografia } from '../src/radiografie.ts';
-import { TEMPO_MINIMO_DATI_MS } from '../src/server.ts';
-import { costruisciPayload, haContatto, inviiCrmDi, leggiConfigCrm } from '../src/webhook.ts';
-import { banco, rispondi } from './aiuti.ts';
+import type { Radiografia } from '../src/stato.ts';
+import { costruisciPayload, haContatto, inviaCrm, leggiConfigCrm } from '../src/webhook.ts';
+import { fintoCrm } from './aiuti.ts';
 
 const ESEMPIO_TRE: Risposte = {
   ...NESSUNA, tipo: 'misto', punti: 'uno', anni: 'oltre15', fascia: 'f10_25', scontrino: 4500, vendite: 10, giorni: 6,
@@ -16,9 +14,9 @@ const ESEMPIO_TRE: Risposte = {
 const ADESSO = Date.parse('2026-12-20T09:15:00Z'); // 10:15 a Roma
 function radiografia(o: Partial<Radiografia> = {}): Radiografia {
   return {
-    id: '7b1c0e9a-2f4d-4c1e-9a55-0f3a1d2c8e11', origine: 'nuova', creataMs: ADESSO - 600_000, ghlContatto: null, nome: 'Carla Maria Rossi', negozio: 'Negozio Esempio Tre',
-    citta: 'Napoli', telefono: '333 123 4567', consensoMs: ADESSO - 60_000, apertaMs: ADESSO - 600_000, finitaMs: ADESSO, aggiornataMs: ADESSO, risposte: ESEMPIO_TRE,
-    prenotazione: null, campagna: null, ...o,
+    id: '7b1c0e9a-2f4d-4c1e-9a55-0f3a1d2c8e11', creataMs: ADESSO - 600_000, ghlContatto: null, nome: 'Carla Maria Rossi', negozio: 'Negozio Esempio Tre',
+    citta: 'Napoli', telefono: '333 123 4567', email: 'carla@esempio.test', consensoMs: ADESSO - 60_000, finitaMs: ADESSO, aggiornataMs: ADESSO, risposte: ESEMPIO_TRE,
+    campagna: null, inviata: false, prenotazione: null, ...o,
   };
 }
 
@@ -34,12 +32,14 @@ test('W1 configurazione: vuota = spento; https o 127.0.0.1 = acceso; storta = l�
 });
 
 test('W2 payload dell’esempio di SPEC.md: nomi, telefono E.164, conti e stati come li ha visti il lead', () => {
-  const p = costruisciPayload(radiografia(), 'radiografia_completata', 'https://radiografia.esempio.test/r/GETTONE');
+  const p = costruisciPayload(radiografia());
   assert.equal(p.evento, 'radiografia_completata');
   assert.equal(p.radiografia_id, '7b1c0e9a-2f4d-4c1e-9a55-0f3a1d2c8e11');
   assert.deepEqual([p.first_name, p.last_name, p.full_name], ['Carla', 'Maria Rossi', 'Carla Maria Rossi']);
   assert.equal(p.phone, '+393331234567');
-  assert.deepEqual([p.negozio, p.citta, p.consenso, p.link_radiografia], ['Negozio Esempio Tre', 'Napoli', true, 'https://radiografia.esempio.test/r/GETTONE']);
+  assert.equal(p.email, 'carla@esempio.test');
+  assert.deepEqual([p.negozio, p.citta, p.consenso], ['Negozio Esempio Tre', 'Napoli', true]);
+  assert.equal(Object.hasOwn(p, 'link_radiografia'), false); // non esiste più un link per radiografia
   assert.equal(p.consenso_il, '2026-12-20T10:14:00+01:00');
   assert.equal(p.completata_il, '2026-12-20T10:15:00+01:00');
   assert.deepEqual([p.tipo_negozio, p.punti_vendita, p.anni_attivita, p.priorita], ['Abbigliamento misto', '1', 'più di 15', 'Svuotare il magazzino']);
@@ -52,21 +52,18 @@ test('W2 payload dell’esempio di SPEC.md: nomi, telefono E.164, conti e stati 
   assert.match(p.spunti_principali ?? '', /^- /);
   assert.match(p.cosa_vediamo_in_call ?? '', /Magazzino: /);
   assert.equal(p.negozio_grande, false);
-  assert.equal(p.call_prenotata_il, undefined);
+  assert.equal(Object.hasOwn(p, 'call_prenotata_il'), false); // la prenotazione la gestisce il calendario, non l'app
 });
 
-test('W3 «Non lo so» e risposte mancanti non diventano zero: le chiavi non ci sono. Negozio grande dalla fascia. Prenotazione con ora di Roma', () => {
+test('W3 «Non lo so» e risposte mancanti non diventano zero: le chiavi non ci sono. Negozio grande dalla fascia. Campagna', () => {
   const p = costruisciPayload(radiografia({
     risposte: { ...ESEMPIO_TRE, scontrino: 'non_so', merce: 'non_so', vecchia: 'non_so', quanti: null, fascia: 'oltre50' },
-    prenotazione: { inizio: Temporal.PlainDateTime.from('2026-12-22T11:00'), fattaMs: ADESSO, ghlEvento: null },
     campagna: { fonte: 'facebook', nome: 'quiz-inverno' },
-  }), 'call_prenotata', null);
-  for (const k of ['scontrino_medio', 'incasso_mensile_calcolato', 'valore_merce', 'soldi_fermi_da', 'soldi_fermi_a', 'numero_contatti', 'link_radiografia'] as const) {
+  }));
+  for (const k of ['scontrino_medio', 'incasso_mensile_calcolato', 'valore_merce', 'soldi_fermi_da', 'soldi_fermi_a', 'numero_contatti'] as const) {
     assert.equal(Object.hasOwn(p, k), false, k);
   }
   assert.equal(p.negozio_grande, true);
-  assert.equal(p.call_prenotata_il, '2026-12-22T11:00:00+01:00');
-  assert.match(p.call_prenotata_testo ?? '', /11:00/);
   assert.deepEqual([p.utm_source, p.utm_campaign], ['facebook', 'quiz-inverno']);
   assert.equal(p.stato_vendite, 'Da scoprire');
 });
@@ -74,99 +71,64 @@ test('W3 «Non lo so» e risposte mancanti non diventano zero: le chiavi non ci 
 test('W4 senza telefono né contatto del CRM non si invia nulla; con il contatto del CRM sì', () => {
   assert.equal(haContatto(radiografia({ telefono: null, ghlContatto: null })), false);
   assert.equal(haContatto(radiografia({ telefono: null, ghlContatto: 'abc123XYZ' })), true);
-  assert.equal(costruisciPayload(radiografia({ telefono: null, ghlContatto: 'abc123XYZ' }), 'radiografia_completata', null).contact_id, 'abc123XYZ');
+  assert.equal(costruisciPayload(radiografia({ telefono: null, ghlContatto: 'abc123XYZ' })).contact_id, 'abc123XYZ');
 });
 
-// ---------- la coda, col server e il database veri ----------
-type Chiamata = { corpo: Record<string, unknown> };
-function reteFinta(risposte: (number | 'rete')[]) {
-  const chiamate: Chiamata[] = [];
-  const finto = ((_url: string, init: RequestInit) => {
-    chiamate.push({ corpo: JSON.parse(typeof init.body === 'string' ? init.body : '{}') as Record<string, unknown> });
-    const r = risposte.shift() ?? 200;
-    return r === 'rete' ? Promise.reject(new Error('rete')) : Promise.resolve(new Response('{}', { status: r }));
-  }) as unknown as typeof fetch;
-  return { chiamate, finto };
-}
+// ---------- l'invio, con un finto CRM locale: nessuna prova chiama il CRM vero ----------
+const CONFIG = (url: string) => ({ url });
 
-async function nuovaFinita(b: Awaited<ReturnType<typeof banco>>) {
-  const c = b.cliente();
-  const gettone = /name="gettone" value="([^"]+)"/.exec((await c.chiama('/r/nuova')).testo)?.[1] ?? '';
-  await c.chiama('/r/nuova', { gettone });
-  const via = `/r/${gettone}`;
-  await rispondi(c, via);
-  b.avanti(TEMPO_MINIMO_DATI_MS);
-  const r = await c.chiama(`${via}/dati`, { nome: 'Titolare Prova', negozio: 'Negozio Esempio Crm', citta: 'Roma', telefono: '333 123 4567', consenso: '1' });
-  assert.equal(r.verso, `${via}/risultato`);
-  return { c, via };
-}
-
-test('W5 risultato visto: parte «radiografia_completata» una volta sola, col link; ritentata se il CRM è giù; il link non resta in tabella', async (t) => {
-  const rete = reteFinta([503, 'rete', 200]);
-  const b = await banco(t, undefined, { crm: rete.finto });
-  const crm = b.crm;
-  assert.ok(crm);
-  const { c, via } = await nuovaFinita(b);
-  assert.equal((await righe(b.db, 'select * from webhook_invii')).length, 0); // prima del risultato non parte niente
-  assert.equal((await c.chiama(`${via}/risultato`)).codice, 200);
-  assert.equal((await c.chiama(`${via}/risultato`)).codice, 200); // ricaricare non duplica
-  const [riga1] = await righe(b.db, 'select radiografia_id from webhook_invii');
-  assert.ok(riga1);
-  const id = String(riga1['radiografia_id']);
-  assert.equal(await crm.giro(), 1);
-  assert.deepEqual((await inviiCrmDi(b.db, id)).map((i) => [i.evento, i.stato]), [['radiografia_completata', 'in_coda']]);
-  b.avanti(3_600_000);
-  await crm.giro();
-  b.avanti(3_600_000);
-  await crm.giro();
-  assert.deepEqual((await inviiCrmDi(b.db, id)).map((i) => [i.evento, i.stato, i.tentativi]), [['radiografia_completata', 'inviato', 3]]);
-  assert.equal(rete.chiamate.length, 3);
-  const corpo = rete.chiamate[2]?.corpo;
-  assert.equal(corpo?.['evento'], 'radiografia_completata');
-  assert.equal(corpo?.['phone'], '+393331234567');
-  assert.match(String(corpo?.['link_radiografia']), new RegExp(`${via}$`));
-  assert.deepEqual((await righe(b.db, 'select dati from webhook_invii'))[0]?.['dati'], {});
+test('W5 l’invio: un POST JSON al webhook; 2xx = fatto; un 5xx o la rete che cade si riprova una volta, un 4xx no; la scadenza vale; senza contatto non si invia', async (t) => {
+  const crm = await fintoCrm(t);
+  const veloce = { pausaMs: 5, scadenzaMs: 500 };
+  assert.equal(await inviaCrm(CONFIG(crm.url), radiografia(), veloce), true);
+  assert.equal(crm.richieste.length, 1);
+  assert.equal(crm.richieste[0]?.metodo, 'POST');
+  assert.equal(crm.richieste[0]?.via, '/hooks/prova-webhook');
+  assert.equal(crm.richieste[0]?.intestazioni['content-type'], 'application/json');
+  assert.equal(crm.richieste[0]?.corpo['evento'], 'radiografia_completata');
+  // 503 poi 200: il secondo tentativo passa.
+  crm.rispondi(503, 200);
+  assert.equal(await inviaCrm(CONFIG(crm.url), radiografia(), veloce), true);
+  assert.equal(crm.richieste.length, 2);
+  // 503 due volte: non va, mai un'eccezione.
+  crm.rispondi(503, 503);
+  assert.equal(await inviaCrm(CONFIG(crm.url), radiografia(), veloce), false);
+  assert.equal(crm.richieste.length, 2);
+  // 429 è ripetibile; 400 e 404 no (un secondo colpo non cambia l'indirizzo).
+  crm.rispondi(429, 200);
+  assert.equal(await inviaCrm(CONFIG(crm.url), radiografia(), veloce), true);
+  for (const codice of [400, 401, 404]) {
+    crm.rispondi(codice, 200);
+    assert.equal(await inviaCrm(CONFIG(crm.url), radiografia(), veloce), false, String(codice));
+    assert.equal(crm.richieste.length, 1, `${codice}: un solo tentativo`);
+  }
+  // Un rinvio (redirect) non si segue: il dato non va altrove.
+  // Scadenza: un CRM che tarda più della scadenza non blocca per sempre.
+  crm.rispondi(200);
+  crm.ritardo(400);
+  const prima = performance.now();
+  assert.equal(await inviaCrm(CONFIG(crm.url), radiografia(), { pausaMs: 5, scadenzaMs: 100 }), false);
+  assert.ok(performance.now() - prima < 1500, 'la scadenza non ha tagliato');
+  // Rete che non c'è (porta chiusa): false, mai un'eccezione.
+  assert.equal(await inviaCrm(CONFIG('http://127.0.0.1:9/hooks/x'), radiografia(), veloce), false);
+  // Senza telefono né contatto del CRM: niente da inviare.
+  crm.rispondi(200);
+  crm.ritardo(0);
+  assert.equal(await inviaCrm(CONFIG(crm.url), radiografia({ telefono: null }), veloce), false);
+  assert.equal(crm.richieste.length, 0);
 });
 
-test('W6 prenotazione: parte «call_prenotata» dopo il «completata»; un altro orario la rimanda; un rifiuto 4xx non si ritenta', async (t) => {
-  const rete = reteFinta([200, 200, 200, 404]);
-  const b = await banco(t, undefined, { crm: rete.finto });
-  const crm = b.crm;
-  assert.ok(crm);
-  const { c, via } = await nuovaFinita(b);
-  await c.chiama(`${via}/risultato`);
-  await crm.giro();
-  const orario = /name="orario"[^>]*value="([^"]+)"/.exec((await c.chiama(`${via}/prenota`)).testo)?.[1] ?? '';
-  assert.notEqual(orario, '');
-  assert.equal((await c.chiama(`${via}/prenota`, { orario })).verso, `${via}/prenotata`);
-  await crm.giro();
-  assert.deepEqual(rete.chiamate.map((x) => x.corpo['evento']), ['radiografia_completata', 'call_prenotata']);
-  assert.equal(typeof rete.chiamate[1]?.corpo['call_prenotata_il'], 'string');
-  // Cambia orario: riparte (e il CRM, che riceve lo stesso contatto, sposta la stessa opportunità).
-  const altro = [...(await c.chiama(`${via}/prenota`)).testo.matchAll(/name="orario"[^>]*value="([^"]+)"/g)].map((m) => m[1]).find((v) => v !== orario) ?? '';
-  assert.equal((await c.chiama(`${via}/prenota`, { orario: altro })).verso, `${via}/prenotata`);
-  await crm.giro();
-  assert.equal(rete.chiamate.length, 3);
-  // 404: rifiutato, mai ritentato, motivo scritto senza l'indirizzo del webhook.
-  const altro2 = [...(await c.chiama(`${via}/prenota`)).testo.matchAll(/name="orario"[^>]*value="([^"]+)"/g)].map((m) => m[1]).find((v) => v !== altro) ?? '';
-  await c.chiama(`${via}/prenota`, { orario: altro2 });
-  await crm.giro();
-  const stato = (await righe(b.db, `select stato, errore from webhook_invii where evento = 'call_prenotata'`))[0];
-  assert.equal(stato?.['stato'], 'errore');
-  assert.doesNotMatch(String(stato?.['errore']), /127\.0\.0\.1|prova-webhook/);
-  b.avanti(10 * 3_600_000);
-  await crm.giro();
-  assert.equal(rete.chiamate.length, 4);
-});
-
-test('W7 un lead da link della Regia (senza telefono né contatto del CRM) non invia nulla', async (t) => {
-  const rete = reteFinta([]);
-  const b = await banco(t, undefined, { crm: rete.finto });
-  const l = await b.lead();
-  const c = b.cliente();
-  await rispondi(c, l.via);
-  assert.equal((await c.chiama(`${l.via}/risultato`)).codice, 200);
-  await b.crm?.giro();
-  assert.equal(rete.chiamate.length, 0);
-  assert.equal((await righe(b.db, 'select * from webhook_invii')).length, 0);
+test('W6 il registro non contiene l’indirizzo del webhook né dati del lead', async (t) => {
+  const crm = await fintoCrm(t);
+  crm.rispondi(500, 500);
+  const scritti: string[] = [];
+  const originale = console.warn;
+  console.warn = (...a: unknown[]) => { scritti.push(a.map(String).join(' ')); };
+  try {
+    await inviaCrm(CONFIG(crm.url), radiografia(), { pausaMs: 5, scadenzaMs: 500 });
+  } finally {
+    console.warn = originale;
+  }
+  assert.ok(scritti.length > 0);
+  for (const riga of scritti) assert.doesNotMatch(riga, /hooks|127\.0\.0\.1|Carla|333|Negozio/);
 });

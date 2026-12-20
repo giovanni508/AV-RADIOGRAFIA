@@ -9,12 +9,9 @@
   "scripts": {
     "start": "node --env-file-if-exists=.env src/avvio.ts",
     "build": "tsc -p tsconfig.build.json && node -e \"require('node:fs').cpSync('contenuti','dist/contenuti',{recursive:true})\"",
-    "migra": "node src/migra.ts",
-    "esempio": "node --env-file-if-exists=.env src/esempio.ts",
-    "gestione": "node --env-file-if-exists=.env src/gestione.ts",
     "typecheck": "tsc --noEmit",
     "lint": "oxlint --type-aware --deny-warnings src prove pubblico api",
-    "test": "node --test --test-global-setup=prove/postgres.ts --test-timeout=60000 prove/*.test.ts"
+    "test": "node --test --test-timeout=120000 prove/*.test.ts"
   },
   "devDependencies": {
     "@types/node": "26.6.11",
@@ -23,8 +20,5 @@
     "oxlint-tsgolint": "7.0.2009",
     "playwright-core": "1.65.1",
     "typescript": "7.0.2"
-  },
-  "dependencies": {
-    "postgres": "4.2.0"
   }
 }

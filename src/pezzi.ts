@@ -46,8 +46,10 @@ export interface Aspetto {
   titolare: string | null;
   informativa: Html | null;
   consenso: Html | null;
+  /** C'è il calendario di prenotazione (GHL_TOKEN)? Senza, i tasti «Prenota la call» non si mostrano. */
+  prenotazione: boolean;
 }
-let aspetto: Aspetto = { prova: true, titolare: null, informativa: null, consenso: null };
+let aspetto: Aspetto = { prova: true, titolare: null, informativa: null, consenso: null, prenotazione: false };
 export const impostaAspetto = (a: Aspetto) => { aspetto = a; };
 export const aspettoAttuale = (): Aspetto => aspetto;
 

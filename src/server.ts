@@ -1,37 +1,32 @@
-import { createHash, createHmac, randomUUID, timingSafeEqual } from 'node:crypto';
+// Il server (20/12/2026, «senza database»): nessuno stato sul server. Lo stato di ogni lead sta in un cookie firmato (src/stato.ts), letto a inizio
+// richiesta e riscritto nella risposta. I dati della radiografia partono verso il CRM subito, prima di rispondere (src/webhook.ts); la
+// prenotazione è il widget del calendario di GoHighLevel, incorniciato nella pagina /r/prenota.
 import { readdirSync, readFileSync } from 'node:fs';
 import { createServer, type IncomingMessage, type RequestListener, type Server, type ServerResponse } from 'node:http';
 import { extname } from 'node:path';
-import { chiE, DURATA_MS, entra, esci, type Persona } from './accesso.ts';
-import { campiNascosti, daCampiNascosti, leggiAttribuzione, provenienzaDa, salvaAttribuzione, segnaPasso } from './attribuzione.ts';
-import { eventoIcs } from './calendario.ts';
+import { eventoIcs, leggiInizio } from './calendario.ts';
 import { datiPersonaliAccettati, type Sito } from './config.ts';
-import { esegui, riga, testo, type Db, type Pool } from './database.ts';
+import { ErroreGhl, type ClienteGhl } from './ghl.ts';
 import {
-  indirizzo, leggiDati, leggiDomanda, leggiLead, passoDa, passoVicino, prossimaDomanda, raggiungibile, valoriDa, type Errori, type NomeDomanda, type Passo,
+  indirizzo, leggiDati, leggiDomanda, passoDa, passoVicino, prossimaDomanda, raggiungibile, valoriDa, type NomeDomanda, type Passo, type Risposte,
 } from './domande.ts';
 import type { Html } from './html.ts';
-import { tuttiGliInvii, inviiDi, type Coda } from './invii.ts';
-import { accodaCrm, haContatto, type EventoCrm, type WebhookCrm } from './webhook.ts';
 import {
-  paginaApertura, paginaChiusa, paginaDati, paginaDomanda, paginaEcco, paginaErroreLead, paginaNonValido, paginaPrenota, paginaPrenotata, paginaPrivacy,
-  paginaRisultato, type MessaggioPrenota,
+  paginaApertura, paginaChiusa, paginaDati, paginaDomanda, paginaEcco, paginaErroreLead, paginaGrazie, paginaNonValido, paginaPrenota, paginaPrivacy, paginaRisultato, type MessaggioPrenota,
 } from './pagine-lead.ts';
-import { paginaElenco, paginaEntra, paginaErroreRegia, paginaLinkCreato, paginaNuovo, paginaScheda } from './pagine-regia.ts';
 import { impostaAspetto } from './pezzi.ts';
+import { e164, ROMA } from './regole.ts';
 import {
-  apriDaGhl, creaLink, finita, GETTONE, nuovaDaGettone, nuovoGettone, perGettone, prenota, presi, salvaDati, salvaDomanda, segnaAperta, tutte, una,
-  type Radiografia,
-} from './radiografie.ts';
-import { chiaveOrario, leggiOrario, leggiOrarioLibero, orari } from './regole.ts';
+  campiNascosti, codifica, decodifica, DURATA_COOKIE_MS, finita, leggiIngresso, NOME_COOKIE_LOCALE, NOME_COOKIE_ONLINE, nuovoStato, type Radiografia, type Stato,
+} from './stato.ts';
+import { inviaCrm, type ConfigCrm, type OpzioniInvio } from './webhook.ts';
 
-const COOKIE = 'rg_sessione';
 const MASSIMO_BYTE = 10_000;
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+const BASE = '/r';
+const CSP_BASE = "default-src 'none'; style-src 'self'; script-src 'self'; img-src 'self'; media-src 'self'; font-src 'self'; connect-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'";
 const INTESTAZIONI = {
-  'Content-Security-Policy': "default-src 'none'; style-src 'self'; script-src 'self'; img-src 'self'; media-src 'self'; font-src 'self'; connect-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'",
   'X-Content-Type-Options': 'nosniff',
-  'Referrer-Policy': 'no-referrer', // l'indirizzo del lead contiene il suo gettone
+  'Referrer-Policy': 'no-referrer',
   'Permissions-Policy': 'geolocation=(), camera=(), microphone=()',
   'Cross-Origin-Opener-Policy': 'same-origin',
   'Cross-Origin-Resource-Policy': 'same-origin',
@@ -50,132 +45,44 @@ class Rifiuto extends Error {
     this.intestazioni = intestazioni;
   }
 }
-/** Gettone sbagliato, scaduto o inventato: sempre la stessa risposta, che non dice se è esistito. */
+/** Pagina che non c'è. */
 class NonValido extends Error {}
 /** Online senza informativa vera: niente dati personali (pagina esplicita, 503). */
 class Chiuso extends Error {}
 
-/**
- * Messaggi una tantum per il Post/Redirect/Get (collaudo del 10/12/2026): un modulo con un errore risponde con un rinvio 303 alla stessa
- * domanda; l'errore e quello che era scritto restano qui, legati al lead (o alla sessione della Regia), e si leggono una volta sola.
- * Online (11/12/2026) stanno nella tabella «messaggi», non in memoria: la pagina dopo il rinvio può arrivare a un'altra istanza.
- * Durano al massimo 10 minuti; gli scaduti si buttano a ogni scrittura e lettura. Uno solo per lead o per sessione (chiave primaria).
- */
-export class UnaVolta {
-  static readonly DURATA_MS = 10 * 60_000;
-  readonly #db: Db;
-  constructor(db: Db) {
-    this.#db = db;
-  }
-  /** Quanti ce ne sono adesso (per le prove). */
-  async quanti(): Promise<number> {
-    return Number((await riga(this.#db, 'select count(*) as n from messaggi'))?.['n']);
-  }
-  async metti(chi: string, dove: string, valori: URLSearchParams, errori: Errori, adessoMs: number): Promise<void> {
-    await esegui(this.#db, `with via as (delete from messaggi where scade_ms < $5)
-      insert into messaggi (chi, dove, valori, errori, scade_ms) values ($1, $2, $3, $4::text::jsonb, $6)
-      on conflict (chi) do update set dove = excluded.dove, valori = excluded.valori, errori = excluded.errori, scade_ms = excluded.scade_ms`,
-    [chi, dove, valori.toString(), JSON.stringify(errori), adessoMs, adessoMs + UnaVolta.DURATA_MS]);
-  }
-  /** Lo legge e lo toglie, qualunque pagina chieda: vale solo se è per `dove` e non è scaduto. */
-  async prendi(chi: string, dove: string, adessoMs: number): Promise<{ valori: URLSearchParams; errori: Errori } | null> {
-    await esegui(this.#db, 'delete from messaggi where scade_ms < $1', [adessoMs]);
-    const m = await riga(this.#db, 'delete from messaggi where chi = $1 returning dove, valori, errori, scade_ms', [chi]);
-    if (m === undefined || testo(m, 'dove') !== dove || Number(m['scade_ms']) < adessoMs) return null;
-    const e = m['errori'];
-    const errori: Errori = {};
-    if (typeof e === 'object' && e !== null) for (const [k, v] of Object.entries(e)) if (typeof v === 'string') errori[k] = v;
-    return { valori: new URLSearchParams(testo(m, 'valori')), errori };
-  }
-}
-
-/**
- * Difesa sul server contro il doppio tocco (collaudo del 10/12/2026), per chi non ha JavaScript o ce l'ha lento: una risposta che arriva
- * meno di 400 ms dopo che il server ha servito quella stessa pagina a quel lead non si salva, e si torna con un 303 alla stessa pagina.
- * Conta l'orologio vero della macchina (non quello dell'app, che nelle prove è fermo). Online (11/12/2026) le pagine servite stanno
- * nella tabella «pagine_servite», così vale anche se il modulo arriva a un'altra istanza; le righe durano 10 secondi.
- */
-export class Fretta {
-  static readonly MINIMO_MS = 400;
-  static readonly DURATA_MS = 10_000;
-  readonly #ora: () => number;
-  constructor(ora: () => number = Date.now) {
-    this.#ora = ora;
-  }
-  async quante(db: Db): Promise<number> {
-    return Number((await riga(db, 'select count(*) as n from pagine_servite'))?.['n']);
-  }
-  /** La pagina col modulo è appena partita verso il lead. */
-  async servita(db: Db, chiave: string): Promise<void> {
-    const ora = this.#ora();
-    await esegui(db, `with via as (delete from pagine_servite where servita_ms < $3)
-      insert into pagine_servite (chiave, servita_ms) values ($1, $2) on conflict (chiave) do update set servita_ms = excluded.servita_ms`,
-    [chiave, ora, ora - Fretta.DURATA_MS]);
-  }
-  /** Il modulo di quella pagina arriva troppo presto per essere un tocco voluto. */
-  async troppoPresto(db: Db, chiave: string): Promise<boolean> {
-    const r = await riga(db, 'select servita_ms from pagine_servite where chiave = $1', [chiave]);
-    // Due istanze possono avere orologi un po' diversi: conta la distanza, in tutte e due le direzioni.
-    return r !== undefined && Math.abs(this.#ora() - Number(r['servita_ms'])) < Fretta.MINIMO_MS;
-  }
-}
-
-// ---------- limiti di frequenza (11/12/2026): nel database, perché online le istanze sono più d'una ----------
-/** Quanti, in quale finestra. Per indirizzo IP i tetti sono larghi: sui telefoni molti utenti escono dallo stesso IP (CGNAT). */
+// ---------- limiti di frequenza: in memoria, per istanza (best effort) ----------
+// Senza database non c'è un posto comune: ogni istanza conta per sé. Serve contro il tamburellare banale; online va aggiunto anche il
+// rate limit del Firewall di Vercel (docs/messa-online.md). Sui telefoni molti utenti escono dallo stesso IP (CGNAT): i tetti per IP sono larghi.
 export const LIMITI = {
   nuovaIp: { massimo: 30, finestraMs: 3_600_000 },
   nuovaTutti: { massimo: 1000, finestraMs: 3_600_000 },
   datiIp: { massimo: 10, finestraMs: 3_600_000 },
   datiTutti: { massimo: 200, finestraMs: 3_600_000 },
-  webhookTutti: { massimo: 600, finestraMs: 3_600_000 },
+  // Ogni visita di /r/prenota e ogni prenotazione chiama GoHighLevel (che ha i suoi limiti): tetti larghi, solo contro chi tamburella.
+  prenotaIp: { massimo: 120, finestraMs: 3_600_000 },
+  prenotaTutti: { massimo: 3000, finestraMs: 3_600_000 },
 } as const;
-/** Nessun umano risponde a 15 domande in meno di così: i dati di /r/nuova arrivati prima sono di un robot. */
+/** Nessun umano risponde a 15 domande in meno di così: i dati arrivati prima sono di un robot. */
 export const TEMPO_MINIMO_DATI_MS = 15_000;
+/** Una risposta che arriva meno di 400 ms dopo la sua pagina non è un tocco voluto (doppio tocco senza JavaScript). */
+export const MINIMO_FRETTA_MS = 400;
 
-const chiaviIp = new WeakMap<Db, Promise<string>>();
-/** Impronta dell'IP con la chiave casuale del database (HMAC): nel database non resta mai l'indirizzo in chiaro. */
-async function improntaIp(db: Db, ip: string): Promise<string> {
-  let chiave = chiaviIp.get(db);
-  if (!chiave) {
-    chiave = riga(db, "select valore from impostazioni where nome = 'chiave_ip'").then((r) => testo(r, 'valore'));
-    chiaviIp.set(db, chiave);
-    // Un guasto passeggero non resta in memoria: la richiesta dopo rilegge la chiave.
-    chiave.catch(() => { chiaviIp.delete(db); });
+class Contatori {
+  readonly #voci = new Map<string, { finestra: number; quanti: number }>();
+  /** Conta un passaggio; false se il tetto della finestra è già superato. Finestre fisse. */
+  dentro(chiave: string, l: { massimo: number; finestraMs: number }, adessoMs: number): boolean {
+    const finestra = adessoMs - (adessoMs % l.finestraMs);
+    if (this.#voci.size > 20_000) for (const [k, v] of this.#voci) if (v.finestra < adessoMs - 2 * l.finestraMs) this.#voci.delete(k);
+    const v = this.#voci.get(chiave);
+    if (v === undefined || v.finestra !== finestra) {
+      this.#voci.set(chiave, { finestra, quanti: 1 });
+      return 1 <= l.massimo;
+    }
+    v.quanti += 1;
+    return v.quanti <= l.massimo;
   }
-  return createHmac('sha256', await chiave).update(ip).digest('base64url').slice(0, 22);
 }
-
-/** Conta un passaggio; false se il tetto della finestra è già superato. Finestre fisse, una riga per finestra. */
-async function dentroIlLimite(db: Db, chiave: string, l: { massimo: number; finestraMs: number }, adessoMs: number): Promise<boolean> {
-  const finestra = adessoMs - (adessoMs % l.finestraMs);
-  const r = await riga(db, `with via as (delete from limiti where scade_ms < $4)
-    insert into limiti (chiave, finestra_ms, quanti, scade_ms) values ($1, $2, 1, $3)
-    on conflict (chiave, finestra_ms) do update set quanti = limiti.quanti + 1 returning quanti`, [chiave, finestra, finestra + l.finestraMs, adessoMs]);
-  return Number(r?.['quanti']) <= l.massimo;
-}
-
 const TROPPE = () => new Rifiuto(429, 'Troppe richieste', 'Da questa connessione sono arrivate troppe radiografie in poco tempo. Riprova fra un’ora. Quello che avevi già salvato resta.', { 'Retry-After': '3600' });
-
-/**
- * Il tetto per connessione. Si conta per primo: una connessione che lo supera non arriva al tetto per tutti, così un solo IP
- * non può chiudere Radiografia agli altri (revisione del 14/12/2026).
- */
-async function limitaIp(db: Db, sito: Sito, req: IncomingMessage, cosa: 'nuova' | 'dati', adessoMs: number): Promise<void> {
-  const ip = ipDi(req, sito);
-  if (ip === null) return;
-  if (!await dentroIlLimite(db, `${cosa}:${await improntaIp(db, ip)}`, cosa === 'nuova' ? LIMITI.nuovaIp : LIMITI.datiIp, adessoMs)) {
-    console.warn(new Date().toISOString(), `limite di frequenza superato: ${cosa}, una connessione`);
-    throw TROPPE();
-  }
-}
-
-/** Il tetto per tutti: si conta solo quello che sta per essere salvato davvero (gettone giusto, dati senza errori). */
-async function limitaTutti(db: Db, cosa: 'nuova' | 'dati', adessoMs: number): Promise<void> {
-  if (!await dentroIlLimite(db, `${cosa}:tutti`, cosa === 'nuova' ? LIMITI.nuovaTutti : LIMITI.datiTutti, adessoMs)) {
-    console.warn(new Date().toISOString(), `limite di frequenza superato: ${cosa}, tutti`);
-    throw TROPPE();
-  }
-}
 
 function ipDi(req: IncomingMessage, sito: Sito): string | null {
   if (sito.ip === 'socket') return req.socket.remoteAddress ?? null;
@@ -186,16 +93,18 @@ function ipDi(req: IncomingMessage, sito: Sito): string | null {
   return typeof inoltro === 'string' && inoltro !== '' ? (inoltro.split(',')[0] ?? '').trim() : null;
 }
 
-// I file pubblici, solo sul Mac: si leggono tutti alla prima richiesta e dall'indirizzo non si arriva mai al disco.
-// Online li serve la rete di Vercel, con le intestazioni di vercel.json.
+// ---------- i file pubblici, solo sul Mac ----------
+// Si leggono tutti alla prima richiesta e dall'indirizzo non si arriva mai al disco. Online li serve la rete di Vercel, con le intestazioni di vercel.json.
 const TIPI: Record<string, string> = { '.css': 'text/css; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.svg': 'image/svg+xml', '.woff2': 'font/woff2', '.webp': 'image/webp', '.mp4': 'video/mp4', '.webm': 'video/webm', '.txt': 'text/plain; charset=utf-8' };
 let fissi: Map<string, { tipo: string; corpo: Buffer }> | null = null;
 function fisso(via: string): { tipo: string; corpo: Buffer } | undefined {
   if (fissi === null) {
     const cartella = new URL('../pubblico/', import.meta.url);
+    // Su Windows readdirSync dà i percorsi con la barra rovesciata: gli indirizzi hanno sempre «/».
     fissi = new Map(readdirSync(cartella, { recursive: true, encoding: 'utf8' }).flatMap((f) => {
-      const tipo = TIPI[extname(f)];
-      return tipo ? [[`/${f}`, { tipo, corpo: readFileSync(new URL(f, cartella)) }]] : [];
+      const nome = f.replaceAll('\\', '/');
+      const tipo = TIPI[extname(nome)];
+      return tipo ? [[`/${nome}`, { tipo, corpo: readFileSync(new URL(nome, cartella)) }]] : [];
     }));
   }
   return fissi.get(via);
@@ -203,558 +112,443 @@ function fisso(via: string): { tipo: string; corpo: Buffer } | undefined {
 
 export interface OpzioniServer {
   sito: Sito;
+  /** La chiave che firma il cookie dello stato. */
+  chiave: Buffer;
+  /** Il webhook del CRM. Senza, nessun dato parte verso il CRM. */
+  crm?: ConfigCrm | null;
+  /** Scadenza, tentativi e rete dell'invio al CRM: nelle prove sono finti. */
+  crmOpzioni?: OpzioniInvio;
+  /** Il calendario della call 1 su GoHighLevel, via API. Senza, la prenotazione non c'è. */
+  ghl?: ClienteGhl | null;
   adesso?: () => Temporal.Instant;
-  fretta?: Fretta;
-  /** GoHighLevel acceso (10/12/2026). Senza, orari inventati, nessuna scrittura sul CRM, nessun webhook. */
-  coda?: Coda | null;
-  /** Il webhook verso il CRM (CRM_WEBHOOK_URL). Senza, nessun dato parte verso il CRM. */
-  crm?: WebhookCrm | null;
+  /** L'orologio vero per il doppio tocco (nelle prove corre da sé). */
+  fretta?: () => number;
 }
 
 interface Ambiente {
-  db: Pool;
   sito: Sito;
+  chiave: Buffer;
+  crm: ConfigCrm | null;
+  crmOpzioni: OpzioniInvio;
+  ghl: ClienteGhl | null;
   orologio: () => Temporal.Instant;
-  messaggi: UnaVolta;
-  fretta: Fretta;
-  coda: Coda | null;
-  crm: WebhookCrm | null;
+  fretta: () => number;
+  contatori: Contatori;
+  csp: string;
+}
+
+/** La richiesta in corso: lo stato letto dal cookie e, se cambia, da riscrivere nella risposta. */
+interface Ctx {
+  a: Ambiente;
+  req: IncomingMessage;
+  res: ServerResponse;
+  extra: Record<string, string>;
+  ms: number;
+  stato: Stato | null;
+  cambiato: boolean;
+}
+
+const nomeCookie = (sito: Sito) => (sito.ambiente === 'locale' ? NOME_COOKIE_LOCALE : NOME_COOKIE_ONLINE);
+
+function leggiStato(a: Ambiente, req: IncomingMessage, ms: number): Stato | null {
+  const nome = nomeCookie(a.sito);
+  const trovato = (req.headers.cookie ?? '').split(';').map((c) => c.trim()).find((c) => c.startsWith(`${nome}=`));
+  return trovato === undefined ? null : decodifica(trovato.slice(nome.length + 1), a.chiave, ms);
+}
+function scrivi(c: Ctx, s: Stato): void {
+  c.stato = s;
+  c.cambiato = true;
+}
+/** Il cookie: HttpOnly, SameSite=Lax, 30 giorni; online anche Secure e col prefisso __Host- (Path=/, niente Domain). */
+function intestazioneCookie(c: Ctx): string | null {
+  if (!c.cambiato || c.stato === null) return null;
+  const online = c.a.sito.ambiente !== 'locale';
+  return `${nomeCookie(c.a.sito)}=${codifica(c.stato, c.a.chiave, c.ms)}; Max-Age=${Math.floor(DURATA_COOKIE_MS / 1000)}; Path=/; HttpOnly; SameSite=Lax${online ? '; Secure' : ''}`;
 }
 
 /** Il gestore delle richieste, uguale sul Mac (dentro un http.Server) e su Vercel (funzione Node). */
-export function gestore(db: Pool, o: OpzioniServer): RequestListener {
+export function gestore(o: OpzioniServer): RequestListener {
   const a: Ambiente = {
-    db, sito: o.sito, orologio: o.adesso ?? (() => Temporal.Now.instant()), messaggi: new UnaVolta(db), fretta: o.fretta ?? new Fretta(), coda: o.coda ?? null, crm: o.crm ?? null,
+    sito: o.sito, chiave: o.chiave, crm: o.crm ?? null, crmOpzioni: o.crmOpzioni ?? {}, ghl: o.ghl ?? null,
+    orologio: o.adesso ?? (() => Temporal.Now.instant()), fretta: o.fretta ?? Date.now, contatori: new Contatori(), csp: CSP_BASE,
   };
-  impostaAspetto({ prova: o.sito.prova, titolare: o.sito.contenuti.titolare, informativa: o.sito.contenuti.informativa, consenso: o.sito.contenuti.consenso });
+  impostaAspetto({ prova: o.sito.prova, titolare: o.sito.contenuti.titolare, informativa: o.sito.contenuti.informativa, consenso: o.sito.contenuti.consenso, prenotazione: a.ghl !== null });
   return (req, res) => {
-    const regia = (req.url ?? '').startsWith('/regia');
-    const extra = a.sito.ambiente === 'locale' ? {} : HSTS;
-    rispondi(a, req, res).catch((e: unknown) => {
-      if (e instanceof RifiutoWebhook) return json(res, e.codice, { errore: e.message }, extra);
+    const extra: Record<string, string> = { 'Content-Security-Policy': a.csp, ...INTESTAZIONI, ...(a.sito.ambiente === 'locale' ? {} : HSTS) };
+    rispondi(a, req, res, extra).catch((e: unknown) => {
       if (e instanceof NonValido) return pagina(res, 404, paginaNonValido(), extra);
       if (e instanceof Chiuso) return pagina(res, 503, paginaChiusa(), { ...extra, 'Retry-After': '86400' });
-      if (e instanceof Rifiuto) return pagina(res, e.codice, regia ? paginaErroreRegia(e.titolo, e.message) : paginaErroreLead(e.titolo, e.message), { ...extra, ...e.intestazioni });
+      if (e instanceof Rifiuto) return pagina(res, e.codice, paginaErroreLead(e.titolo, e.message), { ...extra, ...e.intestazioni });
       console.error(new Date().toISOString(), req.method, 'errore', e);
       if (res.headersSent) return void res.destroy();
-      const testo = 'Non riesco a leggere o salvare. Riprova fra poco: quello che avevi già salvato resta.';
-      return pagina(res, 500, regia ? paginaErroreRegia('Qualcosa non ha funzionato', testo) : paginaErroreLead('Qualcosa non ha funzionato', testo), extra);
+      return pagina(res, 500, paginaErroreLead('Qualcosa non ha funzionato', 'Non riesco a leggere o salvare. Riprova fra poco.'), extra);
     });
   };
 }
 
 /** Il server per il Mac e per le prove. */
-export function creaServer(db: Pool, o: OpzioniServer): Server {
-  return createServer(gestore(db, o));
+export function creaServer(o: OpzioniServer): Server {
+  return createServer(gestore(o));
 }
 
-/** Gli Host a cui si risponde: sul Mac 127.0.0.1 e localhost con la porta, online quelli della configurazione. */
+/**
+ * Il nome con cui il visitatore ha chiamato il sito. Sul Mac solo 127.0.0.1 e localhost con la porta. Online l'indirizzo non è scritto da nessuna parte:
+ * si prende dalla richiesta (l'intestazione che Vercel riscrive, o Host) e basta che abbia la forma di un nome (Vercel instrada già solo i domini
+ * del progetto; la forma fa sì che un nome strano non finisca mai in un controllo dell'origine).
+ */
+function nomeDelSito(sito: Sito, req: IncomingMessage): string {
+  if (sito.ambiente === 'locale') return req.headers.host ?? '';
+  const inoltrato = req.headers['x-forwarded-host'];
+  const scritto = (typeof inoltrato === 'string' && inoltrato !== '' ? inoltrato.split(',')[0] ?? '' : req.headers.host ?? '').trim().toLowerCase();
+  return /^[a-z0-9.-]{1,253}(?::\d{1,5})?$/.test(scritto) ? scritto : '';
+}
 function hostGiusto(sito: Sito, host: string, porta: number | undefined): boolean {
-  if (sito.host === null) return host === `127.0.0.1:${porta ?? ''}` || host === `localhost:${porta ?? ''}`;
-  return sito.host.includes(host);
+  if (sito.ambiente === 'locale') return host === `127.0.0.1:${porta ?? ''}` || host === `localhost:${porta ?? ''}`;
+  return host !== '';
 }
 
-async function rispondi(a: Ambiente, req: IncomingMessage, res: ServerResponse): Promise<void> {
+async function rispondi(a: Ambiente, req: IncomingMessage, res: ServerResponse, extra: Record<string, string>): Promise<void> {
   const { sito } = a;
   // Un altro sito può far puntare il suo nome al nostro indirizzo: si risponde solo ai nostri nomi.
-  const host = req.headers.host ?? '';
+  const host = nomeDelSito(sito, req);
   const porta = req.socket.localPort;
-  // Il cron di Vercel chiama l'indirizzo *.vercel.app del rilascio di produzione, non il dominio: passa prima del controllo dell'Host,
-  // e ha il suo (CRON_SECRET, a tempo costante). Sul Mac risponde 404.
-  if ((req.url ?? '').split('?')[0] === CRON) return cron(a, req, res);
-  if (!hostGiusto(sito, host, porta)) throw new Rifiuto(421, 'Indirizzo sbagliato', sito.indirizzo === null ? `Apri http://127.0.0.1:${porta ?? ''}` : `Apri ${sito.indirizzo}`);
-  const extra = sito.ambiente === 'locale' ? {} : HSTS;
+  if (!hostGiusto(sito, host, porta)) throw new Rifiuto(421, 'Indirizzo sbagliato', sito.ambiente === 'locale' ? `Apri http://127.0.0.1:${porta ?? ''}` : 'Questo indirizzo non è quello giusto.');
   const [via = '/', ...domanda] = (req.url ?? '/').split('?');
-  const cerca = new URLSearchParams(domanda.join('?')); // l'unico usato: «?tipo=altro» sulla prima domanda
+  const cerca = new URLSearchParams(domanda.join('?'));
   const metodo = req.method === 'HEAD' ? 'GET' : req.method;
   if (metodo !== 'GET' && metodo !== 'POST') throw new Rifiuto(405, 'Non si può fare', 'Questo indirizzo accetta solo pagine e moduli.');
 
   if (sito.fissi && metodo === 'GET') {
     const f = fisso(via);
     if (f) {
-      res.writeHead(200, { ...INTESTAZIONI, 'Content-Type': f.tipo, 'Cache-Control': 'no-cache' }).end(f.corpo);
+      res.writeHead(200, { ...INTESTAZIONI, 'Content-Security-Policy': a.csp, 'Content-Type': f.tipo, 'Cache-Control': 'no-cache' }).end(f.corpo);
       return;
     }
   }
-
-  // Il webhook dell'automazione di GoHighLevel: non è un modulo di una nostra pagina, ha il suo controllo (il segreto condiviso).
-  if (via === WEBHOOK) return webhook(a, req, res);
   if (via === '/privacy' && metodo === 'GET') return pagina(res, 200, paginaPrivacy(), extra);
 
-  // Prima si aspetta tutto il modulo, poi si guarda chi è: da lì alla scrittura non ci sono attese.
+  // Prima si aspetta tutto il modulo, poi si guarda chi è.
   let m = new URLSearchParams();
   if (metodo === 'POST') {
     controllaOrigine(req, host, sito);
     m = await modulo(req);
   }
-  const adesso = a.orologio();
-  // Il link del lead non si costruisce dall'intestazione Host.
-  const base = sito.indirizzo ?? `http://127.0.0.1:${porta ?? ''}`;
+  const ms = a.orologio().epochMilliseconds;
+  const c: Ctx = { a, req, res, extra, ms, stato: leggiStato(a, req, ms), cambiato: false };
 
-  if (via === '/') return vai(res, sito.regia ? '/regia' : '/privacy', undefined, extra);
-  if (via === '/regia' || via.startsWith('/regia/')) {
-    // Online la Regia non risponde: il suo accesso col codice vale solo sul Mac (SPEC, fetta online).
-    if (!sito.regia) throw new Rifiuto(404, 'Qui non c’è niente', 'La pagina non esiste.');
-    return regia(a, adesso, req, res, via, metodo, m, base);
-  }
-  if (via.startsWith('/r/')) return lead(a, adesso, req, res, via, metodo, m, cerca, extra);
+  if (metodo === 'GET' && via === '/grazie') return grazie(c, cerca);
+  if (metodo === 'GET' && via === '/grazie.ics') return grazieIcs(c, cerca);
+  if (via === '/' || via === '/r' || via === '/r/' || via === '/r/nuova' || via === '/r/inizio') return apertura(c, via, metodo, m, cerca);
+  if (via.startsWith('/r/')) return lead(c, via.slice(3), metodo, m, cerca);
   throw new Rifiuto(404, 'Qui non c’è niente', 'La pagina non esiste.');
 }
 
-// ================= pagine del lead: si entra solo col gettone =================
+// ================= le pagine del lead =================
 
-/** Dove deve andare adesso il lead: la prima domanda senza risposta, i dati (solo /r/nuova) o il risultato. */
+/** Dove deve andare adesso il lead: la prima domanda senza risposta, i dati o il risultato. */
 function prossima(g: Radiografia): NomeDomanda | 'dati' | 'risultato' {
   return prossimaDomanda(g.risposte) ?? (finita(g) ? 'risultato' : 'dati');
 }
 
-const FISSE = new Set(['', 'inizio', 'dati', 'risultato', 'prenota', 'prenotata', 'call.ics']);
-/** I robot che scaricano l'anteprima di un link mandato in chat o pubblicato (nome nell'intestazione User-Agent). */
-export const ANTEPRIMA = /WhatsApp|facebookexternalhit|Facebot|meta-externalagent|TelegramBot|Twitterbot|Slackbot|LinkedInBot|Discordbot|SkypeUriPreview|Applebot|Googlebot|bingbot|Pinterest|redditbot|Iframely|Embedly|vkShare|Viber|Snapchat/i;
-
-async function lead(
-  a: Ambiente, adesso: Temporal.Instant, req: IncomingMessage, res: ServerResponse, via: string, metodo: 'GET' | 'POST', m: URLSearchParams,
-  cerca: URLSearchParams, extra: Record<string, string>,
-): Promise<void> {
-  const { db, sito, messaggi, fretta, coda } = a;
-  const ms = adesso.epochMilliseconds;
-  const pag = (codice: number, corpo: Html) => { pagina(res, codice, corpo, extra); };
-  const va = (dove: string) => { vai(res, dove, undefined, extra); };
-  if (via === '/r/nuova') {
-    // Online, senza informativa e titolare veri, /r/nuova non apre: alla fine chiederebbe dati personali.
-    if (!datiPersonaliAccettati(sito)) throw new Chiuso();
-    // Da quale inserzione arriva: utm dell'indirizzo e sito di provenienza, portati nei campi nascosti del modulo «Inizia»
-    // (la radiografia nasce alla richiesta dopo, magari su un'altra istanza).
-    if (metodo === 'GET') {
-      const a = leggiAttribuzione((n) => cerca.get(n), provenienzaDa(req.headers.referer, req.headers.host ?? ''), ms);
-      return pag(200, paginaApertura({ nuovo: nuovoGettone(), nascosti: campiNascosti(a) }));
-    }
-    if (!GETTONE.test(m.get('gettone') ?? '')) throw new NonValido(); // un gettone storto non conta nemmeno nei tetti
-    await limitaIp(db, sito, req, 'nuova', ms);
-    await limitaTutti(db, 'nuova', ms);
-    const g = await nuovaDaGettone(db, m.get('gettone') ?? '', ms);
-    if (!g) throw new NonValido();
-    await salvaAttribuzione(db, g.id, daCampiNascosti(m, ms));
-    return va(`/r/${m.get('gettone') ?? ''}/tipo`);
+async function apertura(c: Ctx, via: string, metodo: 'GET' | 'POST', m: URLSearchParams, cerca: URLSearchParams): Promise<void> {
+  const { a } = c;
+  if (metodo === 'GET') {
+    // Chi ha già iniziato ritrova il suo punto (il cookie); un lead nuovo porta con sé da dove arriva, nei campi nascosti di «Inizia».
+    if (c.stato === null && !datiPersonaliAccettati(a.sito)) throw new Chiuso();
+    if (c.stato !== null) return pag(c, 200, paginaApertura({ base: BASE, g: c.stato.g }));
+    return pag(c, 200, paginaApertura({ nascosti: campiNascosti(leggiIngresso((n) => cerca.get(n))) }));
   }
+  if (via !== '/r/nuova') throw new Rifiuto(405, 'Non si può fare', 'Questo indirizzo accetta solo pagine.');
+  // «Inizia la radiografia»: nasce la radiografia (id e cookie), con da dove arriva.
+  if (!datiPersonaliAccettati(a.sito)) throw new Chiuso();
+  limitaIp(c, 'nuova');
+  limita(c, 'nuovaTutti', 'nuova:tutti');
+  scrivi(c, nuovoStato(c.ms, leggiIngresso((n) => m.get(`i_${n}`))));
+  return va(c, `${BASE}/tipo`);
+}
 
-  const [, gettone = '', cosa = '', ...altro] = via.slice(1).split('/');
-  const vecchio = /^[0-8]$/.test(cosa); // gli indirizzi della v1 (/r/<gettone>/3): si riparte da dove si era
-  if (altro.length > 0 || !(FISSE.has(cosa) || vecchio || passoDa(cosa) !== null)) throw new NonValido();
-  const g = await perGettone(db, gettone, ms);
-  if (!g) throw new NonValido();
-  const base = `/r/${gettone}`;
-  const dove = prossima(g);
-  // Un'anteprima del link (WhatsApp, Telegram, Facebook… la scaricano da soli appena arriva il messaggio) o una richiesta HEAD
-  // non è il lead che apre: non si segna né l'apertura, né l'attribuzione, né i passi del funnel (revisione del 14/12/2026).
-  const persona = req.method !== 'HEAD' && !ANTEPRIMA.test(req.headers['user-agent'] ?? '');
-  if (persona) await segnaAperta(db, g, ms); // chi risponde ha aperto il link, anche se arriva diritto al modulo
-  if (vecchio) return va(base);
-  // Link personale aperto da un'inserzione o da un messaggio con gli utm: la prima attribuzione resta.
-  if (metodo === 'GET' && persona) await salvaAttribuzione(db, g.id, leggiAttribuzione((n) => cerca.get(n), provenienzaDa(req.headers.referer, req.headers.host ?? ''), ms));
-  // Il funnel: ogni pagina servita al lead segna la sua prima visita (tabella «passi»).
-  const visto = async (nome: string) => { if (persona) await segnaPasso(db, g.id, nome, ms); };
-  // L'errore dell'ultimo modulo si legge alla prima pagina che il lead chiede dopo il rinvio, e vale solo per quella pagina.
-  const chi = `lead:${g.id}`;
-  const errore = metodo === 'GET' ? await messaggi.prendi(chi, cosa, ms) : null;
-  // Doppio tocco senza JavaScript: il modulo di una pagina servita da meno di 400 ms non si salva (classe Fretta).
-  // I moduli mandati da una pagina col JavaScript hanno js=1: lì l'attesa la fa la pagina, e la tastiera deve passare subito.
-  // Chi toglie il campo si fa solo frenare; chi lo aggiunge a mano non ottiene niente che non potesse già fare.
-  const questaPagina = `${g.id}:${cosa}`;
-  if (metodo === 'POST' && m.get('js') !== '1' && await fretta.troppoPresto(db, questaPagina)) return va(`${base}/${cosa}`);
-
-  if (cosa === '' && metodo === 'GET') {
-    if (dove === 'tipo') {
-      await visto('apertura');
-      return pag(200, paginaApertura({ base, g }));
-    }
-    // Se l'ultima area finita ha la sua «Ecco cosa vedo» subito prima, si riapre lì: gli spunti non si saltano.
-    const prima: Passo | null = dove === 'risultato' ? null
-      : dove === 'dati' ? { tipo: 'ecco', area: 'numeri' } : passoVicino({ tipo: 'domanda', nome: dove }, g.risposte, -1);
-    return va(`${base}/${prima?.tipo === 'ecco' ? indirizzo(prima) : dove}`);
-  }
-  if (cosa === 'inizio' && metodo === 'GET') {
-    await visto('apertura');
-    return pag(200, paginaApertura({ base, g }));
-  }
-
+async function lead(c: Ctx, cosa: string, metodo: 'GET' | 'POST', m: URLSearchParams, cerca: URLSearchParams): Promise<void> {
   const passo = passoDa(cosa);
+  if (passo === null && cosa !== 'dati' && cosa !== 'risultato' && cosa !== 'prenota') throw new Rifiuto(404, 'Qui non c’è niente', 'La pagina non esiste.');
+  const stato = c.stato;
+  // Senza cookie (scaduto, cancellato, altro telefono) si riparte dall'inizio: le risposte stavano lì.
+  if (stato === null) return va(c, `${BASE}/nuova`);
+  const g = stato.g;
+  const dove = prossima(g);
+
   if (passo !== null) {
     // Avanti della prima domanda senza risposta non si va; la 6b senza contatti si salta.
     if (!raggiungibile(passo, g.risposte)) {
       const dopo = passoVicino(passo, g.risposte, 1);
       const saltata = passo.tipo === 'domanda' && passo.nome === 'quanti' && g.risposte.contatti === 'no' && dopo !== null;
-      return va(`${base}/${saltata ? indirizzo(dopo) : dove}`);
+      return va(c, `${BASE}/${saltata ? indirizzo(dopo) : dove}`);
     }
     if (passo.tipo === 'ecco') {
-      if (metodo === 'GET') {
-        await visto(cosa);
-        return pag(200, paginaEcco(base, g, passo.area));
-      }
-      throw new NonValido();
+      if (metodo !== 'GET') throw new NonValido();
+      return pag(c, 200, paginaEcco(BASE, g, passo.area));
     }
-    const nome = passo.nome;
-    if (metodo === 'GET') {
-      await fretta.servita(db, questaPagina);
-      await visto(nome);
-      if (errore) return pag(200, paginaDomanda(base, g, nome, errore.valori, errore.errori));
-      const v = valoriDa(g.risposte);
-      // «Altro» toccato è un GET (il bottone ha formmethod="get"): mostra il campo per scriverlo, e Indietro ci torna.
-      if (nome === 'tipo' && cerca.get('tipo') === 'altro') v.set('tipo', 'altro');
-      return pag(200, paginaDomanda(base, g, nome, v, {}));
-    }
-    // Il primo tocco su «Altro» non è un errore (da una pagina rimasta aperta prima del GET): mostra il campo per scriverlo.
-    if (nome === 'tipo' && m.get('tipo') === 'altro' && !m.has('tipoAltro')) return va(`${base}/tipo?tipo=altro`);
-    const letto = leggiDomanda(nome, m);
-    if ('errori' in letto) {
-      await messaggi.metti(chi, nome, m, letto.errori, ms);
-      return va(`${base}/${nome}`);
-    }
-    const salvata = await salvaDomanda(db, g, nome, letto.ok, ms);
-    const dopo = passoVicino(passo, salvata.risposte, 1);
-    return va(`${base}/${dopo === null ? prossima(salvata) : indirizzo(dopo)}`);
+    return domandaLead(c, stato, passo.nome, metodo, m, cerca);
   }
 
-  if (cosa === 'dati') {
-    if (g.origine !== 'nuova' || g.consensoMs !== null) return va(`${base}/${dove}`);
-    if (dove !== 'dati') return va(`${base}/${dove}`); // prima tutte le domande
-    if (!datiPersonaliAccettati(sito)) throw new Chiuso();
-    if (metodo === 'GET') {
-      await fretta.servita(db, questaPagina);
-      await visto('dati');
-      return pag(200, paginaDati(base, errore?.valori ?? new URLSearchParams(), errore?.errori ?? {}));
-    }
-    // Contro i robot (11/12/2026): il campo trappola, invisibile alle persone, deve restare vuoto; 15 domande in meno di 15 secondi
-    // non le fa nessuno; e c'è un tetto per connessione e uno per tutti. Non si salva niente e lo si dice.
-    if ((m.get('sito_web') ?? '') !== '') {
-      console.warn(new Date().toISOString(), 'dati di /r/nuova respinti: campo trappola pieno');
-      throw new Rifiuto(400, 'Non ho salvato i tuoi dati', 'Qualcosa nel modulo non torna. Ricarica la pagina e riprova: le risposte sul negozio restano.');
-    }
-    if (ms - g.creataMs < TEMPO_MINIMO_DATI_MS) {
-      console.warn(new Date().toISOString(), 'dati di /r/nuova respinti: troppo veloci');
-      throw new Rifiuto(429, 'Troppo veloce', 'Aspetta qualche secondo e riprova: le risposte sul negozio restano.', { 'Retry-After': '15' });
-    }
-    await limitaIp(db, sito, req, 'dati', ms);
-    const letto = leggiDati(m);
-    // Senza consenso non si salva niente di personale nel database: si rimostra il modulo, e basta.
-    // Quello che ha scritto resta nella tabella dei messaggi per la pagina dopo il rinvio (al massimo 10 minuti), come faceva la risposta di prima.
-    if ('errori' in letto) {
-      await messaggi.metti(chi, 'dati', m, letto.errori, ms);
-      return va(`${base}/dati`);
-    }
-    await limitaTutti(db, 'dati', ms);
-    // Col consenso, e con GoHighLevel acceso, parte l'invio del contatto (nella stessa transazione dei dati).
-    await salvaDati(db, g, letto.ok, ms, coda ? { link: linkLead(coda, gettone) } : null);
-    coda?.sveglia();
-    return va(`${base}/risultato`);
-  }
+  if (cosa === 'dati') return dati(c, stato, metodo, m);
+  if (metodo !== 'GET' && cosa !== 'prenota') throw new NonValido();
+  if (!finita(g)) return va(c, `${BASE}/${dove}`);
 
-  // «Aggiungi al calendario» (pagina di ringraziamento): il file .ics della call prenotata, solo per chi ha il suo link.
-  if (cosa === 'call.ics' && metodo === 'GET') {
-    const p = g.prenotazione;
-    if (!p) return va(`${base}/prenota`);
-    res.writeHead(200, {
-      ...INTESTAZIONI, ...extra, 'Content-Type': 'text/calendar; charset=utf-8', 'Content-Disposition': 'attachment; filename="call-abbigliamento-vincente.ics"', 'Cache-Control': 'no-store',
-    }).end(eventoIcs(g.id, p.inizio, adesso));
-    return;
-  }
-
-  if (cosa === 'risultato' || cosa === 'prenota' || cosa === 'prenotata') {
-    if (dove !== 'risultato') return va(`${base}/${dove}`);
-    if (metodo === 'GET') await visto(cosa);
-    if (cosa === 'risultato' && metodo === 'GET') {
-      await versoCrm(a, g, gettone, 'radiografia_completata', ms);
-      return pag(200, paginaRisultato(base, g));
-    }
-    if (cosa === 'prenotata' && metodo === 'GET') {
-      const p = g.prenotazione;
-      return p ? pag(200, paginaPrenotata(base, { ...g, prenotazione: p })) : va(`${base}/prenota`);
-    }
-    if (cosa === 'prenota' && coda) return prenotaGhl(a, coda, adesso, res, gettone, g, metodo, m, errore?.errori['orario'] ?? null, extra);
-    if (cosa === 'prenota') {
-      if (metodo === 'GET') {
-        await fretta.servita(db, questaPagina);
-        const detto = errore?.errori['orario'];
-        return paginaOrari(db, adesso, res, gettone, g, 200, detto === 'manca' || detto === 'scaduto' ? detto : null, extra);
-      }
-      const scritto = m.get('orario');
-      const orario = scritto === null || scritto === '' ? null : leggiOrario(scritto, adesso);
-      if (!orario) {
-        await messaggi.metti(chi, 'prenota', new URLSearchParams(), { orario: scritto === null || scritto === '' ? 'manca' : 'scaduto' }, ms);
-        return va(`${base}/prenota`);
-      }
-      // L'orario preso da un altro resta una risposta vera, 409, con gli orari rimasti.
-      if (await prenota(db, g, orario, ms) === 'preso') return paginaOrari(db, adesso, res, gettone, g, 409, 'preso', extra);
-      await versoCrm(a, g, gettone, 'call_prenotata', ms);
-      return va(`${base}/prenotata`);
-    }
-  }
-  throw new NonValido();
+  // Risultato e prenotazione: i dati devono essere partiti verso il CRM. Se prima non è andata, si ritenta qui (una volta, mai bloccare).
+  if (metodo === 'GET') await riprovaInvio(c, stato);
+  if (cosa === 'risultato') return pag(c, 200, paginaRisultato(BASE, g));
+  // La prenotazione: il form è il suo (POST); per il resto è una pagina.
+  return prenota(c, stato, metodo, m);
 }
 
-async function paginaOrari(db: Db, adesso: Temporal.Instant, res: ServerResponse, gettone: string, g: Radiografia, codice: number, messaggio: MessaggioPrenota, extra: Record<string, string>): Promise<void> {
-  const base = `/r/${gettone}`;
-  // Riletta dopo un eventuale «preso»: la lista mostra lo stato di adesso.
-  const aggiornata = await perGettone(db, gettone, adesso.epochMilliseconds) ?? g;
-  const occupati = await presi(db);
-  const mio = aggiornata.prenotazione ? chiaveOrario(aggiornata.prenotazione.inizio) : null;
-  const liberi = orari(adesso).filter((o) => !occupati.has(chiaveOrario(o)) || chiaveOrario(o) === mio);
-  pagina(res, codice, paginaPrenota(base, aggiornata, liberi, messaggio), extra);
-}
-
-// ================= webhook verso il CRM: i dati della radiografia partono dalla coda, mai in linea =================
-
-const INDIRIZZO_LOCALE = 'http://127.0.0.1:4791';
-
-/**
- * Mette in coda un evento per il CRM (radiografia finita, call prenotata) e sveglia la coda. Mai fa fallire la pagina del lead:
- * se il database ha un intoppo, si scrive nel registro e il lead va avanti. Senza CRM_WEBHOOK_URL non fa niente.
- * La «prenotata» porta con sé anche la «completata» (se per un caso non fosse ancora partita): il CRM le vuole in quell'ordine.
- */
-async function versoCrm(a: Ambiente, g: Radiografia, gettone: string, evento: EventoCrm, ms: number): Promise<void> {
-  const { db, crm, sito } = a;
-  if (crm === null || !haContatto(g)) return;
-  try {
-    const link = `${sito.indirizzo ?? INDIRIZZO_LOCALE}/r/${gettone}`;
-    if (evento === 'call_prenotata') await accodaCrm(db, g.id, 'radiografia_completata', link, ms);
-    await accodaCrm(db, g.id, evento, link, ms);
-    crm.sveglia();
-  } catch (e) {
-    console.error(new Date().toISOString(), 'webhook CRM: non sono riuscito a mettere in coda', e);
-  }
-}
-
-// ================= prenotazione con GoHighLevel acceso: orari e appuntamento dal calendario della call 1 =================
-
-const linkLead = (coda: Coda, gettone: string) => `${coda.config.indirizzo}/r/${gettone}`;
-
-async function prenotaGhl(
-  a: Ambiente, coda: Coda, adesso: Temporal.Instant, res: ServerResponse,
-  gettone: string, g: Radiografia, metodo: 'GET' | 'POST', m: URLSearchParams, detto: string | null, extra: Record<string, string>,
-): Promise<void> {
-  const { db, messaggi, fretta } = a;
-  const base = `/r/${gettone}`;
-  const chi = `lead:${g.id}`;
-  const pag = (codice: number, corpo: Html) => { pagina(res, codice, corpo, extra); };
-  // Un link della Regia non ha un contatto in GoHighLevel: l'appuntamento non si può legare a nessuno (SPEC, I34).
-  if (g.origine === 'link') return pag(200, paginaPrenota(base, g, [], 'senza-contatto'));
+async function domandaLead(c: Ctx, stato: Stato, nome: NomeDomanda, metodo: 'GET' | 'POST', m: URLSearchParams, cerca: URLSearchParams): Promise<void> {
+  const g = stato.g;
+  const passo: Passo = { tipo: 'domanda', nome };
   if (metodo === 'GET') {
-    await fretta.servita(db, `${g.id}:prenota`);
-    const liberi = await coda.orari(adesso);
-    // GoHighLevel non risponde: si dice, e niente orari inventati.
-    if (liberi === null) return pag(503, paginaPrenota(base, g, [], 'ghl-orari'));
-    const messaggio = detto === 'manca' || detto === 'scaduto' || detto === 'ghl-prenota' ? detto : null;
-    return pag(200, paginaPrenota(base, g, conIlMio(liberi, g), messaggio));
+    // L'errore dell'ultimo modulo si legge alla prima pagina che il lead chiede dopo il rinvio, e vale solo per quella pagina.
+    const errore = stato.messaggio !== null && stato.messaggio.dove === nome ? stato.messaggio : null;
+    scrivi(c, { ...stato, messaggio: null, servita: { pagina: nome, ms: c.a.fretta() } }); // per il doppio tocco senza JavaScript
+    if (errore) return pag(c, 200, paginaDomanda(BASE, g, nome, new URLSearchParams(errore.valori), errore.errori));
+    const v = valoriDa(g.risposte);
+    // «Altro» toccato è un GET (il bottone ha formmethod="get"): mostra il campo per scriverlo, e Indietro ci torna.
+    if (nome === 'tipo' && cerca.get('tipo') === 'altro') v.set('tipo', 'altro');
+    return pag(c, 200, paginaDomanda(BASE, g, nome, v, {}));
   }
-  const scritto = m.get('orario');
-  const orario = scritto === null || scritto === '' ? null : leggiOrarioLibero(scritto, adesso);
-  if (!orario) {
-    await messaggi.metti(chi, 'prenota', new URLSearchParams(), { orario: scritto === null || scritto === '' ? 'manca' : 'scaduto' }, adesso.epochMilliseconds);
-    return vai(res, `${base}/prenota`, undefined, extra);
-  }
-  const esito = await coda.prenota(g, orario, linkLead(coda, gettone));
-  switch (esito) {
-    case 'fatto':
-      await versoCrm(a, g, gettone, 'call_prenotata', adesso.epochMilliseconds);
-      return vai(res, `${base}/prenotata`, undefined, extra);
-    case 'senza-contatto': return pag(200, paginaPrenota(base, g, [], 'senza-contatto'));
-    case 'non-risponde':
-      // Post/Redirect/Get: la pagina dopo dice che non è passata, e rilegge gli orari (o dice che non si leggono).
-      await messaggi.metti(chi, 'prenota', new URLSearchParams(), { orario: 'ghl-prenota' }, adesso.epochMilliseconds);
-      return vai(res, `${base}/prenota`, undefined, extra);
-    case 'preso': {
-      const liberi = await coda.orari(adesso);
-      const aggiornata = await perGettone(db, gettone, adesso.epochMilliseconds) ?? g;
-      return pag(liberi === null ? 503 : 409, paginaPrenota(base, aggiornata, liberi === null ? [] : conIlMio(liberi, aggiornata), liberi === null ? 'ghl-orari' : 'preso'));
-    }
-    default: { const mai: never = esito; throw new Error(`Esito non gestito: ${String(mai)}`); }
-  }
-}
-
-/** Il calendario non dà come libero l'orario che il lead ha già preso: si rimette in lista, segnato. */
-function conIlMio(liberi: Temporal.PlainDateTime[], g: Radiografia): Temporal.PlainDateTime[] {
-  const mio = g.prenotazione?.inizio;
-  if (!mio || liberi.some((o) => o.equals(mio))) return liberi;
-  return [...liberi, mio].toSorted((x, y) => Temporal.PlainDateTime.compare(x, y));
-}
-
-// ================= webhook dell'automazione di GoHighLevel =================
-
-export const WEBHOOK = '/ghl/radiografia';
-export const INTESTAZIONE_SEGRETO = 'x-radiografia-segreto';
-const ID_CONTATTO = /^[A-Za-z0-9]{1,64}$/;
-
-/** Risposta del webhook e del cron: JSON corto, mai una pagina. */
-class RifiutoWebhook extends Error {
-  readonly codice: number;
-  constructor(codice: number, motivo: string) {
-    super(motivo);
-    this.codice = codice;
-  }
-}
-
-/** Confronto a tempo costante: le impronte hanno sempre la stessa lunghezza, quindi la lunghezza del segreto non trapela. */
-function stessoSegreto(scritto: string, giusto: string): boolean {
-  const h = (t: string) => createHash('sha256').update(t).digest();
-  return timingSafeEqual(h(scritto), h(giusto));
-}
-
-/**
- * GoHighLevel (azione «Custom Webhook» di un workflow, che permette intestazioni proprie) manda {"contact_id": "…"} con il segreto
- * nell'intestazione X-Radiografia-Segreto. GoHighLevel non firma le richieste dei workflow: il segreto condiviso è l'unica prova.
- * Si risponde subito: il link si scrive nel contatto dalla coda degli invii.
- */
-async function webhook(a: Ambiente, req: IncomingMessage, res: ServerResponse): Promise<void> {
-  const { db, coda, sito } = a;
-  const extra = sito.ambiente === 'locale' ? {} : HSTS;
-  if (!coda) throw new RifiutoWebhook(404, 'GoHighLevel non è collegato');
-  if (req.method !== 'POST') throw new RifiutoWebhook(405, 'Solo POST');
-  const segreto = req.headers[INTESTAZIONE_SEGRETO];
-  if (typeof segreto !== 'string' || !stessoSegreto(segreto, coda.config.segretoWebhook)) {
-    console.warn(new Date().toISOString(), 'webhook GoHighLevel respinto: segreto mancante o sbagliato');
-    throw new RifiutoWebhook(401, 'Segreto mancante o sbagliato');
-  }
-  // Il webhook porta dentro Radiografia nome, negozio e città di un contatto: online senza informativa vera non si accetta.
-  if (!datiPersonaliAccettati(sito)) {
-    console.error(new Date().toISOString(), `webhook GoHighLevel respinto: informativa non configurata (${sito.contenuti.problemi.join('; ')})`);
-    throw new RifiutoWebhook(503, 'Informativa privacy non configurata: Radiografia non accetta dati personali');
-  }
-  if (!/^application\/json\b/i.test(req.headers['content-type'] ?? '')) throw new RifiutoWebhook(415, 'Serve application/json');
-  let corpo: unknown;
-  try {
-    corpo = JSON.parse((await leggiCorpo(req)).toString('utf8'));
-  } catch (e) {
-    if (e instanceof Rifiuto) throw new RifiutoWebhook(413, 'Corpo troppo grande');
-    throw new RifiutoWebhook(400, 'Il corpo non è JSON');
-  }
-  const contatto = typeof corpo === 'object' && corpo !== null && Object.hasOwn(corpo, 'contact_id') ? Reflect.get(corpo, 'contact_id') : undefined;
-  if (typeof contatto !== 'string' || !ID_CONTATTO.test(contatto)) throw new RifiutoWebhook(400, 'Manca contact_id, o non è un id di contatto');
-  const adessoMs = a.orologio().epochMilliseconds;
-  if (!await dentroIlLimite(db, 'webhook:tutti', LIMITI.webhookTutti, adessoMs)) throw new RifiutoWebhook(429, 'Troppe richieste: riprova fra un’ora');
-  const esito = await apriDaGhl(db, contatto, adessoMs, (gettone) => linkLead(coda, gettone));
-  // Il workflow può mandare anche gli utm del contatto (campi utm_source, utm_campaign… nel corpo): valgono come arrivo.
-  if (esito.esito === 'creata') {
-    const valore = (n: string): unknown => (typeof corpo === 'object' && corpo !== null && Object.hasOwn(corpo, n) ? Reflect.get(corpo, n) : undefined);
-    await salvaAttribuzione(db, esito.id, leggiAttribuzione(valore, null, adessoMs));
-  }
-  coda.sveglia();
-  json(res, esito.esito === 'creata' ? 201 : 200, { esito: esito.esito }, extra);
-}
-
-// ================= cron di Vercel: la coda e le pulizie =================
-
-export const CRON = '/cron/coda';
-/** La coda non comincia invii nuovi dopo 40 s: la funzione ha 60 s in tutto (vercel.json). */
-const CRON_ENTRO_MS = 40_000;
-
-async function cron(a: Ambiente, req: IncomingMessage, res: ServerResponse): Promise<void> {
-  const { db, sito, coda, crm } = a;
-  if (sito.segretoCron === null) throw new RifiutoWebhook(404, 'Il cron gira solo online');
-  if (req.method !== 'GET') throw new RifiutoWebhook(405, 'Solo GET');
-  const scritto = req.headers.authorization;
-  if (typeof scritto !== 'string' || !stessoSegreto(scritto, `Bearer ${sito.segretoCron}`)) throw new RifiutoWebhook(401, 'Non autorizzato');
-  const ms = a.orologio().epochMilliseconds;
-  const invii = (coda === null ? 0 : await coda.giro(CRON_ENTRO_MS)) + (crm === null ? 0 : await crm.giro(CRON_ENTRO_MS));
-  await pulizie(db, ms);
-  json(res, 200, { esito: 'fatto', invii: String(invii) }, HSTS);
-}
-
-/**
- * Le righe di servizio scadute: messaggi letti mai, pagine servite, limiti delle finestre passate, sessioni della Regia vecchie.
- * E la conservazione promessa dall'informativa (24 mesi dall'ultimo contatto, id dei clic 90 giorni): su Supabase la fa pg_cron
- * ogni notte; questa chiamata è la riserva, se pg_cron non c'è.
- */
-export async function pulizie(db: Db, adessoMs: number): Promise<void> {
-  await riga(db, 'select pulizia_privacy($1) as via', [adessoMs]);
-  await esegui(db, 'delete from messaggi where scade_ms < $1', [adessoMs]);
-  await esegui(db, 'delete from pagine_servite where servita_ms < $1', [Date.now() - Fretta.DURATA_MS]);
-  await esegui(db, 'delete from limiti where scade_ms < $1', [adessoMs]);
-  await esegui(db, 'delete from sessioni where creata_ms <= $1', [adessoMs - DURATA_MS]);
-}
-
-// ================= Regia: solo col codice personale, solo sul Mac =================
-
-async function regia(a: Ambiente, adesso: Temporal.Instant, req: IncomingMessage, res: ServerResponse, via: string, metodo: 'GET' | 'POST', m: URLSearchParams, base: string): Promise<void> {
-  const { db, messaggi, coda } = a;
-  const gettone = leggiCookie(req);
-  const chi = gettone === null ? null : await chiE(db, gettone, adesso.epochMilliseconds);
-
-  if (via === '/regia/entra') {
-    if (metodo === 'GET') return chi ? vai(res, '/regia') : pagina(res, 200, paginaEntra(null));
-    return accedi(db, adesso, gettone, m, res);
-  }
-  if (!chi) {
-    if (metodo === 'GET') return vai(res, '/regia/entra');
-    return pagina(res, 401, paginaEntra({ titolo: 'Non sei più collegato', testo: 'Quello che hai appena inviato non è stato salvato. Rientra e riprova.' }));
-  }
-
-  // Il messaggio una tantum della Regia è legato alla sessione (il cookie), non alla persona: un altro browser non lo vede.
-  const sessione = `regia:${createHash('sha256').update(gettone ?? '').digest('base64url')}`;
-  if (metodo === 'GET') {
-    const errore = await messaggi.prendi(sessione, via, adesso.epochMilliseconds);
-    if (via === '/regia') return pagina(res, 200, paginaElenco(await tutte(db, chi), adesso.epochMilliseconds, await tuttiGliInvii(db)));
-    if (via === '/regia/nuovo') {
-      const chiave = errore?.valori.get('chiave') ?? '';
-      return pagina(res, 200, paginaNuovo(UUID.test(chiave) ? chiave : randomUUID(), errore?.valori ?? new URLSearchParams(), errore?.errori ?? {}, null, coda !== null));
-    }
-    const id = /^\/regia\/r\/([^/]+)$/.exec(via)?.[1] ?? '';
-    const g = UUID.test(id) ? await una(db, chi, id) : null;
-    if (!g) throw new Rifiuto(404, 'Qui non c’è niente', 'Questa radiografia non esiste.');
-    return pagina(res, 200, paginaScheda(g, await inviiDi(db, g.id), coda !== null));
-  }
-
-  if (via === '/regia/esci') {
-    if (gettone !== null) await esci(db, gettone);
-    return vai(res, '/regia/entra', `${COOKIE}=; Path=/regia; HttpOnly; SameSite=Strict; Max-Age=0`);
-  }
-  if (via === '/regia/nuovo') return nuovoLink(db, chi, adesso, m, res, base, coda !== null, (errori) => messaggi.metti(sessione, '/regia/nuovo', m, errori, adesso.epochMilliseconds));
-  throw new Rifiuto(404, 'Qui non c’è niente', 'La pagina non esiste.');
-}
-
-async function nuovoLink(db: Db, chi: Persona, adesso: Temporal.Instant, m: URLSearchParams, res: ServerResponse, base: string, ghl: boolean, ricorda: (errori: Errori) => Promise<void>): Promise<void> {
-  const chiave = m.get('chiave') ?? '';
-  if (!UUID.test(chiave)) throw new Rifiuto(400, 'Modulo non valido', 'Riapri «Crea un link» e compilalo di nuovo. Non è stato creato nulla.');
-  const letto = leggiLead(m);
+  // Doppio tocco senza JavaScript: il modulo di una pagina servita da meno di 400 ms non si salva. Chi ha JavaScript manda js=1:
+  // l'attesa la fa già la pagina, e la tastiera deve passare subito.
+  if (m.get('js') !== '1' && stato.servita !== null && stato.servita.pagina === nome && Math.abs(c.a.fretta() - stato.servita.ms) < MINIMO_FRETTA_MS) return va(c, `${BASE}/${nome}`);
+  // Il primo tocco su «Altro» non è un errore (da una pagina rimasta aperta prima del GET): mostra il campo per scriverlo.
+  if (nome === 'tipo' && m.get('tipo') === 'altro' && !m.has('tipoAltro')) return va(c, `${BASE}/tipo?tipo=altro`);
+  const letto = leggiDomanda(nome, m);
   if ('errori' in letto) {
-    await ricorda(letto.errori); // Post/Redirect/Get: l'errore si rilegge una volta sola dopo il rinvio
-    return vai(res, '/regia/nuovo');
+    scrivi(c, { ...stato, messaggio: { dove: nome, valori: m.toString().slice(0, 600), errori: letto.errori } });
+    return va(c, `${BASE}/${nome}`);
   }
-  const esito = await creaLink(db, chi, letto.ok, chiave, adesso.epochMilliseconds);
-  if (esito.esito === 'gia') return pagina(res, 409, paginaNuovo(randomUUID(), m, {}, { id: esito.id }, ghl));
-  // Il gettone compare solo in questa risposta: non va in un indirizzo né nella cronologia.
-  return pagina(res, 200, paginaLinkCreato(letto.ok.negozio, `${base}/r/${esito.gettone}`, esito.id));
+  const risposte: Risposte = { ...g.risposte, ...letto.ok };
+  // Con «No» il numero dei contatti non ha più senso: si toglie insieme.
+  if (nome === 'contatti' && risposte.contatti === 'no') risposte.quanti = null;
+  if (nome === 'quanti' && (risposte.contatti === null || risposte.contatti === 'no')) risposte.quanti = g.risposte.quanti;
+  const nuova: Radiografia = { ...g, risposte, aggiornataMs: c.ms };
+  scrivi(c, { ...stato, g: nuova, messaggio: null });
+  const dopo = passoVicino(passo, risposte, 1);
+  return va(c, `${BASE}/${dopo === null ? prossima(nuova) : indirizzo(dopo)}`);
 }
 
-async function accedi(db: Db, adesso: Temporal.Instant, vecchio: string | null, m: URLSearchParams, res: ServerResponse): Promise<void> {
-  const codice = m.get('codice') ?? '';
-  const e = await entra(db, codice.slice(0, 100), adesso.epochMilliseconds);
-  switch (e.esito) {
-    case 'ok':
-      if (vecchio !== null) await esci(db, vecchio);
-      return vai(res, '/regia', `${COOKIE}=${e.gettone}; Path=/regia; HttpOnly; SameSite=Strict; Max-Age=${DURATA_MS / 1000}`);
-    case 'sbagliato':
-      console.warn(new Date().toISOString(), 'accesso negato: codice sbagliato');
-      return pagina(res, 401, paginaEntra({ titolo: 'Codice non riconosciuto', testo: 'Ricontrollalo e scrivilo di nuovo. I codici non hanno mai 0, O, 1, I, L.' }));
-    case 'fermo':
-      console.warn(new Date().toISOString(), 'accesso negato: troppi tentativi');
-      res.setHeader('Retry-After', String(e.minuti * 60));
-      return pagina(res, 429, paginaEntra({ titolo: 'Troppi tentativi', testo: e.minuti === 1 ? 'Riprova fra un minuto.' : `Riprova fra ${e.minuti} minuti.` }));
-    default: { const mai: never = e; throw new Error(`Esito non gestito: ${JSON.stringify(mai)}`); }
+async function dati(c: Ctx, stato: Stato, metodo: 'GET' | 'POST', m: URLSearchParams): Promise<void> {
+  const { a } = c;
+  const g = stato.g;
+  if (g.consensoMs !== null) return va(c, `${BASE}/${prossima(g)}`);
+  if (prossima(g) !== 'dati') return va(c, `${BASE}/${prossima(g)}`); // prima tutte le domande
+  if (!datiPersonaliAccettati(a.sito)) throw new Chiuso();
+  if (metodo === 'GET') {
+    const errore = stato.messaggio !== null && stato.messaggio.dove === 'dati' ? stato.messaggio : null;
+    scrivi(c, { ...stato, messaggio: null, servita: { pagina: 'dati', ms: a.fretta() } });
+    const p = stato.precompilati;
+    const valori = errore !== null ? new URLSearchParams(errore.valori) : new URLSearchParams(Object.entries({ nome: p?.nome ?? null, negozio: p?.negozio ?? null, citta: p?.citta ?? null }).flatMap(([k, v]) => (v === null ? [] : [[k, v] as [string, string]])));
+    return pag(c, 200, paginaDati(BASE, valori, errore?.errori ?? {}));
   }
+  if (m.get('js') !== '1' && stato.servita !== null && stato.servita.pagina === 'dati' && Math.abs(a.fretta() - stato.servita.ms) < MINIMO_FRETTA_MS) return va(c, `${BASE}/dati`);
+  // Contro i robot: il campo trappola, invisibile alle persone, deve restare vuoto; 15 domande in meno di 15 secondi non le fa nessuno;
+  // e c'è un tetto per connessione e uno per tutti. Non si salva niente e lo si dice.
+  if ((m.get('sito_web') ?? '') !== '') {
+    console.warn(new Date().toISOString(), 'dati respinti: campo trappola pieno');
+    throw new Rifiuto(400, 'Non ho salvato i tuoi dati', 'Qualcosa nel modulo non torna. Ricarica la pagina e riprova: le risposte sul negozio restano.');
+  }
+  if (c.ms - g.creataMs < TEMPO_MINIMO_DATI_MS) {
+    console.warn(new Date().toISOString(), 'dati respinti: troppo veloci');
+    throw new Rifiuto(429, 'Troppo veloce', 'Aspetta qualche secondo e riprova: le risposte sul negozio restano.', { 'Retry-After': '15' });
+  }
+  limitaIp(c, 'dati');
+  const letto = leggiDati(m);
+  // Senza consenso non si salva niente di personale: si rimostra il modulo, e basta. Quello che ha scritto resta nel cookie per la pagina dopo il rinvio.
+  if ('errori' in letto) {
+    scrivi(c, { ...stato, messaggio: { dove: 'dati', valori: m.toString().slice(0, 600), errori: letto.errori } });
+    return va(c, `${BASE}/dati`);
+  }
+  limita(c, 'datiTutti', 'dati:tutti');
+  const d = letto.ok;
+  const nuova: Radiografia = { ...g, nome: d.nome, negozio: d.negozio, citta: d.citta, telefono: d.telefono, email: d.email, consensoMs: c.ms, finitaMs: c.ms, aggiornataMs: c.ms };
+  // Subito, prima di rispondere: se il CRM risponde 2xx il cookie lo ricorda (`inviata`). Se no il lead va avanti lo stesso e si ritenta dopo.
+  const inviata = a.crm !== null && await inviaCrm(a.crm, nuova, a.crmOpzioni);
+  scrivi(c, { ...stato, g: { ...nuova, inviata }, messaggio: null });
+  return va(c, `${BASE}/risultato`);
+}
+
+/** Se i dati non sono ancora partiti verso il CRM, un tentativo (senza attesa fra due): il lead non aspetta più di pochi secondi. */
+async function riprovaInvio(c: Ctx, stato: Stato): Promise<void> {
+  const { a } = c;
+  if (a.crm === null || stato.g.inviata) return;
+  if (await inviaCrm(a.crm, stato.g, { ...a.crmOpzioni, tentativi: 1, scadenzaMs: Math.min(a.crmOpzioni.scadenzaMs ?? 4000, 4000) })) scrivi(c, { ...stato, g: { ...stato.g, inviata: true } });
+}
+
+// ---------- prenotazione: il calendario di GoHighLevel via API, senza stato sul server ----------
+/** Quanti giorni di orari si mostrano. Le regole (giorni, ore, durata, preavviso) sono quelle del calendario: l'app mostra quello che dice GoHighLevel. */
+const GIORNI_AVANTI = 14;
+const chiaveOrario = (o: Temporal.PlainDateTime) => o.toString({ smallestUnit: 'minute' });
+const oggiRoma = (c: Ctx) => c.a.orologio().toZonedDateTimeISO(ROMA).toPlainDate();
+const titoloCall = (g: Radiografia) => `Call 1 · Radiografia · ${g.negozio ?? ''} · rif ${g.id.slice(0, 8)}`;
+const piuDi = (e: ErroreGhl) => e.stato !== null && e.stato >= 400 && e.stato < 500 && e.stato !== 401 && e.stato !== 403 && e.stato !== 429;
+/** Nel registro solo il perché (mai il token, mai dati del lead). */
+const registra = (dove: string, e: unknown) => { console.warn(new Date().toISOString(), `GoHighLevel, ${dove}: ${e instanceof ErroreGhl ? e.message : 'errore interno'}`); };
+
+/** «2026-12-22T11:00» → l'orario, se esiste e cade fra oggi e fra `GIORNI_AVANTI` giorni (ora di Roma). */
+function leggiOrario(testo: string, oggi: Temporal.PlainDate): Temporal.PlainDateTime | null {
+  if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(testo)) return null;
+  let o: Temporal.PlainDateTime;
+  try {
+    o = Temporal.PlainDateTime.from(testo, { overflow: 'reject' });
+  } catch { // controllo:ok un orario che non esiste (30 febbraio, ora 25) è un valore storto: si butta
+    return null;
+  }
+  const giorno = o.toPlainDate();
+  return Temporal.PlainDate.compare(giorno, oggi) >= 0 && Temporal.PlainDate.compare(giorno, oggi.add({ days: GIORNI_AVANTI })) < 0 ? o : null;
+}
+
+/** L'inizio di un appuntamento come lo scrive GoHighLevel («2026-12-22T11:00:00+01:00» o «2026-12-22 11:00:00»), in ora di Roma. */
+function inizioDi(testo: string | null): Temporal.PlainDateTime | null {
+  if (testo === null) return null;
+  try {
+    return /(?:Z|[+-]\d{2}:?\d{2})$/.test(testo) ? Temporal.Instant.from(testo).toZonedDateTimeISO(ROMA).toPlainDateTime() : Temporal.PlainDateTime.from(testo.replace(' ', 'T'));
+  } catch { // controllo:ok un orario che non si legge: non si usa per riconoscere l'appuntamento
+    return null;
+  }
+}
+
+async function prenota(c: Ctx, stato: Stato, metodo: 'GET' | 'POST', m: URLSearchParams): Promise<void> {
+  const { a } = c;
+  const g = stato.g;
+  const ghl = a.ghl;
+  if (ghl === null) return pag(c, 200, paginaPrenota(BASE, { configurata: false, orari: null, mio: null, messaggio: null }));
+  limitaIp(c, 'prenota');
+  limita(c, 'prenotaTutti', 'prenota:tutti');
+  const mio = g.prenotazione === null ? null : Temporal.PlainDateTime.from(g.prenotazione.inizio);
+  const lista = async (codice: number, messaggio: MessaggioPrenota | null): Promise<void> => {
+    try {
+      const liberi = await ghl.orariLiberi(oggiRoma(c), GIORNI_AVANTI);
+      // L'orario già prenotato dal lead per GoHighLevel non è più libero: lo si rimette in lista (selezionato) per poter scegliere di restarci o cambiare.
+      const orari = mio !== null && !liberi.some((o) => Temporal.PlainDateTime.compare(o, mio) === 0) && leggiOrario(chiaveOrario(mio), oggiRoma(c)) !== null
+        ? [...liberi, mio].toSorted((x, y) => Temporal.PlainDateTime.compare(x, y)) : liberi;
+      return pag(c, codice, paginaPrenota(BASE, { configurata: true, orari, mio, messaggio: orari.length === 0 && messaggio === null ? 'vuoto' : messaggio }));
+    } catch (e) {
+      registra('orari liberi', e);
+      c.res.setHeader('Retry-After', '5');
+      return pag(c, 503, paginaPrenota(BASE, { configurata: true, orari: null, mio, messaggio: e instanceof ErroreGhl && e.stato === 429 ? 'limite' : 'calendario' }));
+    }
+  };
+  if (metodo === 'GET') {
+    // L'errore dell'ultimo modulo (orario che manca) si legge una volta sola, alla pagina dopo il rinvio.
+    const errore = stato.messaggio !== null && stato.messaggio.dove === 'prenota' ? stato.messaggio : null;
+    if (errore !== null) scrivi(c, { ...stato, messaggio: null });
+    return lista(200, errore !== null ? 'manca' : null);
+  }
+
+  // L'orario scelto. Lo stesso modulo inviato due volte: la seconda trova la prenotazione già nel cookie e va al ringraziamento.
+  const orario = leggiOrario(m.get('orario') ?? '', oggiRoma(c));
+  if (orario === null) {
+    scrivi(c, { ...stato, messaggio: { dove: 'prenota', valori: '', errori: { orario: 'manca' } } });
+    return va(c, `${BASE}/prenota`);
+  }
+  if (g.prenotazione?.inizio === chiaveOrario(orario)) return va(c, '/grazie');
+  const errore = async (messaggio: MessaggioPrenota): Promise<void> => lista(messaggio === 'preso' ? 409 : 200, messaggio);
+  const limite = (e: unknown) => e instanceof ErroreGhl && e.stato === 429;
+  const nome = (g.nome ?? '').trim();
+  const spazio = nome.indexOf(' ');
+  // 1. Il contatto (upsert: stesso telefono o stessa email = lo stesso contatto, nessun doppione).
+  let contattoId: string;
+  try {
+    contattoId = await ghl.upsertContatto({
+      nome: spazio === -1 ? nome : nome.slice(0, spazio), cognome: spazio === -1 ? '' : nome.slice(spazio + 1).trim(), telefono: e164(g.telefono ?? '') ?? g.telefono ?? '',
+      email: g.email ?? '', negozio: g.negozio ?? '', citta: g.citta ?? '',
+    });
+  } catch (e) {
+    registra('contatto', e);
+    return errore(limite(e) ? 'limite' : 'errore');
+  }
+  const titolo = titoloCall(g);
+  // Un appuntamento di questa radiografia già nato (doppio invio, cookie perso): si adotta, non se ne scrive un altro.
+  const nato = async (): Promise<{ id: string; inizio: Temporal.PlainDateTime | null } | null> => {
+    const esistenti = await ghl.appuntamenti(contattoId);
+    const e = esistenti.find((x) => x.titolo === titolo && x.stato !== 'cancelled' && x.stato !== 'canceled');
+    return e === undefined ? null : { id: e.id, inizio: inizioDi(e.inizio) };
+  };
+  let eventoId: string;
+  try {
+    const gia = g.prenotazione !== null ? { id: g.prenotazione.eventoId, inizio: mio } : await nato();
+    if (gia !== null && gia.inizio !== null && Temporal.PlainDateTime.compare(gia.inizio, orario) === 0) {
+      eventoId = gia.id; // già prenotato proprio a questo orario
+    } else {
+      // 2. Gli orari del giorno, riletti adesso: se quello scelto non c'è più, qualcuno l'ha preso.
+      const liberi = await ghl.orariLiberi(orario.toPlainDate(), 1);
+      if (!liberi.some((o) => Temporal.PlainDateTime.compare(o, orario) === 0)) return await errore('preso');
+      // 3. L'appuntamento: se il lead ne ha già uno lo si sposta; altrimenti si crea. Una creazione dall'esito incerto (scadenza, 5xx, rete)
+      // non si ripete alla cieca: si ricontrolla se è nato.
+      if (gia !== null) {
+        eventoId = gia.id;
+        await ghl.spostaAppuntamento(gia.id, orario);
+      } else {
+        try {
+          eventoId = await ghl.creaAppuntamento(contattoId, orario, titolo);
+        } catch (e) {
+          if (!(e instanceof ErroreGhl) || !e.incerto) throw e;
+          const dopo = await nato();
+          if (dopo === null) throw e;
+          eventoId = dopo.id;
+        }
+      }
+    }
+  } catch (e) {
+    registra('appuntamento', e);
+    if (e instanceof ErroreGhl && piuDi(e)) return errore('preso'); // 4xx: l'orario non va più: si rimostrano gli orari veri
+    return errore(limite(e) ? 'limite' : 'errore');
+  }
+  scrivi(c, { ...stato, g: { ...g, prenotazione: { inizio: chiaveOrario(orario), eventoId, contattoId } }, messaggio: null });
+  return va(c, '/grazie');
+}
+
+const a_ghl = (c: Ctx) => c.a.ghl !== null;
+// ---------- ringraziamento: la nostra pagina, con l'orario certo se c'è la prenotazione nel cookie ----------
+function grazie(c: Ctx, cerca: URLSearchParams): void {
+  const g = c.stato?.g ?? null;
+  const prenotata = g?.prenotazione ?? null;
+  // L'orario lo sa il cookie (la prenotazione l'ha fatta l'app); senza cookie, ?inizio= (ben formato e plausibile) come ripiego.
+  const inizio = prenotata !== null ? Temporal.PlainDateTime.from(prenotata.inizio) : leggiInizio(cerca.get('inizio'), c.a.orologio());
+  return pag(c, 200, paginaGrazie({ base: BASE, inizio, g: g !== null && finita(g) ? g : null, cambia: prenotata !== null && a_ghl(c) }));
+}
+
+function grazieIcs(c: Ctx, cerca: URLSearchParams): void {
+  const inizio = leggiInizio(cerca.get('inizio'), c.a.orologio());
+  if (inizio === null) return va(c, '/grazie');
+  c.res.writeHead(200, {
+    ...c.extra, 'Content-Type': 'text/calendar; charset=utf-8', 'Content-Disposition': 'attachment; filename="call-abbigliamento-vincente.ics"', 'Cache-Control': 'no-store',
+  }).end(eventoIcs(inizio, c.a.orologio()));
 }
 
 // ---------- bordi HTTP ----------
-function pagina(res: ServerResponse, codice: number, corpo: Html, extra: Record<string, string> = {}): void {
-  res.writeHead(codice, { ...INTESTAZIONI, ...extra, 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' }).end(corpo.testo);
+function limitaIp(c: Ctx, cosa: 'nuova' | 'dati' | 'prenota'): void {
+  const ip = ipDi(c.req, c.a.sito);
+  if (ip === null) return;
+  if (!c.a.contatori.dentro(`${cosa}:${ip}`, cosa === 'nuova' ? LIMITI.nuovaIp : cosa === 'dati' ? LIMITI.datiIp : LIMITI.prenotaIp, c.ms)) {
+    console.warn(new Date().toISOString(), `limite di frequenza superato: ${cosa}, una connessione`);
+    throw TROPPE();
+  }
+}
+function limita(c: Ctx, limite: 'nuovaTutti' | 'datiTutti' | 'prenotaTutti', chiave: string): void {
+  if (!c.a.contatori.dentro(chiave, LIMITI[limite], c.ms)) {
+    console.warn(new Date().toISOString(), `limite di frequenza superato: ${chiave}`);
+    throw TROPPE();
+  }
 }
 
-function json(res: ServerResponse, codice: number, corpo: Record<string, string>, extra: Record<string, string> = {}): void {
-  res.writeHead(codice, { ...INTESTAZIONI, ...extra, 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' }).end(JSON.stringify(corpo));
+function pagina(res: ServerResponse, codice: number, corpo: Html, extra: Record<string, string>, cookie: string | null = null): void {
+  if (cookie !== null) res.setHeader('Set-Cookie', cookie);
+  res.writeHead(codice, { ...extra, 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' }).end(corpo.testo);
 }
+const pag = (c: Ctx, codice: number, corpo: Html) => { pagina(c.res, codice, corpo, c.extra, intestazioneCookie(c)); };
 
-function vai(res: ServerResponse, dove: string, cookie?: string, extra: Record<string, string> = {}): void {
-  if (cookie) res.setHeader('Set-Cookie', cookie);
-  res.writeHead(303, { ...INTESTAZIONI, ...extra, Location: dove, 'Cache-Control': 'no-store' }).end();
+function va(c: Ctx, dove: string): void {
+  const cookie = intestazioneCookie(c);
+  if (cookie !== null) c.res.setHeader('Set-Cookie', cookie);
+  c.res.writeHead(303, { ...c.extra, Location: dove, 'Cache-Control': 'no-store' }).end();
 }
 
 function controllaOrigine(req: IncomingMessage, host: string, sito: Sito): void {
@@ -764,17 +558,36 @@ function controllaOrigine(req: IncomingMessage, host: string, sito: Sito): void 
   if (!nostro) throw new Rifiuto(403, 'Richiesta respinta', 'Arriva da un altro sito. Non è stato salvato nulla.');
 }
 
-function leggiCookie(req: IncomingMessage): string | null {
-  const trovato = (req.headers.cookie ?? '').split(';').map((c) => c.trim()).find((c) => c.startsWith(`${COOKIE}=`));
-  return trovato === undefined ? null : trovato.slice(COOKIE.length + 1);
-}
-
+/**
+ * Il modulo di una richiesta POST, al massimo 10 KB. Si legge dallo stream; se Vercel l'ha già letto (con le sue funzioni di aiuto) sta in `req.body`
+ * come testo, Buffer o oggetto: l'app funziona in tutti e due i casi.
+ */
 async function modulo(req: IncomingMessage): Promise<URLSearchParams> {
   if (!/^application\/x-www-form-urlencoded\b/i.test(req.headers['content-type'] ?? '')) throw new Rifiuto(415, 'Modulo non valido', 'Non è stato salvato nulla.');
-  return new URLSearchParams((await leggiCorpo(req)).toString('utf8'));
+  const letto: unknown = Reflect.get(req, 'body');
+  if (letto === undefined || letto === null) return new URLSearchParams((await leggiCorpo(req)).toString('utf8'));
+  const TROPPO = new Rifiuto(413, 'Troppo testo', 'Accorcia quello che hai scritto. Non è stato salvato nulla.');
+  if (typeof letto === 'string' || Buffer.isBuffer(letto)) {
+    if (Buffer.byteLength(letto) > MASSIMO_BYTE) throw TROPPO;
+    return new URLSearchParams(letto.toString('utf8'));
+  }
+  if (typeof letto === 'object' && !Array.isArray(letto)) {
+    const p = new URLSearchParams();
+    let byte = 0;
+    for (const [k, v] of Object.entries(letto)) {
+      for (const x of Array.isArray(v) ? v : [v]) {
+        if (typeof x !== 'string') continue;
+        byte += Buffer.byteLength(k) + Buffer.byteLength(x);
+        if (byte > MASSIMO_BYTE) throw TROPPO;
+        p.append(k, x);
+      }
+    }
+    return p;
+  }
+  throw new Rifiuto(415, 'Modulo non valido', 'Non è stato salvato nulla.');
 }
 
-/** Il corpo di una richiesta, al massimo 10 KB. */
+/** Il corpo di una richiesta letto dallo stream, al massimo 10 KB. */
 async function leggiCorpo(req: IncomingMessage): Promise<Buffer> {
   const pezzi: Buffer[] = [];
   let byte = 0;
