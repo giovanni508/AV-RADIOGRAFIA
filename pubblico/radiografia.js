@@ -124,17 +124,20 @@ function suoniDellaSchermata() {
   // «Ecco cosa vedo»: il suono dello stato insieme alla spia che si accende (300 ms, come nel CSS).
   const ecco = document.querySelector('.schermata-spunto');
   const stato = DELLO_STATO[ecco?.dataset.stato ?? ''];
-  if (stato) void suonaAllArrivo([[stato, 300, 1]]);
-  // Il risultato: una nota per vertebra mentre si accendono (ogni 70 ms, come nel CSS), poi l'accordo. Con «riduci movimento» solo l'accordo.
+  if (stato) {
+    void suonaAllArrivo([[stato, 300, 1]]);
+    if (!quiete.matches && navigator.userActivation?.hasBeenActive) navigator.vibrate?.([10, 30, 16]); // dove c'è (Android): la vertebra «scatta» anche sotto il dito
+  }
+  // Il risultato: una nota per vertebra mentre si accendono (ogni 110 ms, come nel CSS), poi l'accordo. Con «riduci movimento» solo l'accordo.
   // Lo stato di ogni area si legge dal markup (data-stato): qui non si ricalcola niente.
   if (document.querySelector('.risultato')) {
     const aree = [...document.querySelectorAll('.risultato .area')];
     const note = quiete.matches ? [] : aree.flatMap((a, n) => {
       const s = DELLO_STATO[a.dataset.stato ?? ''];
-      return s ? [[`v-${s}`, n * 70 + 60, 1]] : [];
+      return s ? [[`v-${s}`, n * 110 + 60, 1]] : [];
     });
     const negativa = aree.some((a) => NEGATIVI.has(a.dataset.stato ?? ''));
-    void suonaAllArrivo([...note, [negativa ? 'chiusura-negativa' : 'chiusura-positiva', quiete.matches ? 100 : aree.length * 70 + 260, 1]]);
+    void suonaAllArrivo([...note, [negativa ? 'chiusura-negativa' : 'chiusura-positiva', quiete.matches ? 100 : aree.length * 110 + 260, 1]]);
   }
 }
 if (LEAD) {
@@ -186,20 +189,125 @@ function orbSulBottone(b) {
   fermaBottone?.();
   fermaBottone = orbAttesa(spazio, { state: 'working', size: 20, box: 26 });
 }
-/** Il passaggio verso il risultato: la targa scura con l'orb «solving» e le parole, sopra la pagina. Dura al più un secondo e solo con le parole. */
-function targaRisultato() {
-  const velo = document.createElement('div');
-  velo.className = 'attesa-pagina';
-  velo.setAttribute('role', 'status');
-  const targa = document.createElement('div');
-  targa.className = 'attesa-targa';
-  targa.setAttribute('aria-hidden', 'true');
-  const parole = document.createElement('p');
-  parole.textContent = 'Metto insieme la tua radiografia…';
-  velo.append(targa, parole);
-  document.body.append(velo);
-  const ferma = orbAttesa(targa, { state: 'solving', size: 64, box: 72, ink: 'currentColor' }, 0);
-  return () => { ferma(); velo.remove(); };
+// ---------- Il loader dopo le risposte (20/12/2026) ----------
+// Dopo OGNI risposta (una pillola, «Avanti», «Continua», i dati, l'orario) la pagina si vela subito (entro 80 ms dal tocco) con il colore della lastra,
+// un'orb grande al centro e una frase di una riga che dice cosa sta succedendo. Resta almeno 550 ms (900-1200 ms verso «Ecco cosa vedo» e verso
+// il risultato, il momento «wow») e poi, appena la schermata nuova è al suo posto, si dissolve in 180 ms. È un solo velo sull'elemento <html>:
+// sopravvive al cambio di schermata, non sposta niente (position: fixed) e blocca i tocchi finché è aperto (il doppio tocco non passa).
+// Senza JavaScript, con «riduci movimento», «risparmio dati» o rete 2G non c'è velo e non c'è nessuna attesa in più: la schermata arriva appena è pronta.
+const FRASI = {
+  inizio: 'Preparo le tue domande…', risposta: 'Leggo la tua risposta…', domanda: 'Preparo la prossima domanda…', ultimo: 'Preparo l’ultimo passo…',
+  conti: 'Calcolo i conti del tuo negozio…', radiografia: 'Metto insieme la tua radiografia…', apro: 'Apro la tua radiografia…',
+  orari: 'Controllo gli orari liberi…', call: 'Fisso la tua call…', spunti: 'Metto insieme gli spunti…',
+};
+const senzaVelo = () => quiete.matches || navigator.connection?.saveData === true || /(^|-)2g$/.test(navigator.connection?.effectiveType ?? '');
+const CHIAVE_VELO = 'radiografia-velo'; // la frase del velo che passa alla pagina dopo (il ringraziamento): solo testo, solo per questa scheda
+let cappa = null;
+let cappaTesto = null;
+let carico = null; // il velo aperto adesso
+function preparaCappa() {
+  if (cappa?.isConnected) return;
+  cappa = document.createElement('div');
+  cappa.className = 'rx-carico';
+  cappa.setAttribute('role', 'status'); // la frase si legge a voce quando compare e quando cambia; chiuso, il velo è nascosto (visibility)
+  cappa.setAttribute('aria-live', 'polite');
+  cappaTesto = document.createElement('p');
+  cappaTesto.className = 'rx-carico-testo';
+  cappa.append(cappaTesto);
+  document.documentElement.append(cappa);
+}
+if (LEAD) {
+  // Pronto prima del primo tocco: il velo e il pacchetto delle orb si preparano quando il telefono è fermo.
+  (window.requestIdleCallback ?? ((f) => setTimeout(f, 200)))(() => { if (!senzaVelo()) { preparaCappa(); void orbs(); } });
+}
+if (LEAD && !senzaVelo()) {
+  // Un velo passato dalla pagina di prima: ricompare senza stacchi, poi si dissolve.
+  try {
+    const frase = sessionStorage.getItem(CHIAVE_VELO);
+    if (frase) {
+      sessionStorage.removeItem(CHIAVE_VELO);
+      preparaCappa();
+      cappa.style.transition = 'none';
+      const velo = caricamento([frase, 0, 'working']);
+      requestAnimationFrame(() => { requestAnimationFrame(() => { cappa.style.transition = ''; setTimeout(() => { velo?.chiudi(); }, 260); }); });
+    }
+  } catch { /* senza memoria: nessun velo */ }
+}
+/** La frase e il tempo minimo per l'inizio di un passaggio, dall'indirizzo che si chiede e dal metodo. [frase, minimo in ms, stato dell'orb] */
+function iniziale(dove, metodo) {
+  const via = dove.pathname;
+  if (metodo === 'POST') {
+    if (via.endsWith('/nuova')) return [FRASI.inizio, 550, 'working'];
+    if (via.endsWith('/dati')) return [FRASI.conti, 550, 'solving'];
+    if (via.endsWith('/prenota')) return [FRASI.call, 800, 'working'];
+    return [FRASI.risposta, 550, 'working'];
+  }
+  if (via.endsWith('/prenota')) return [FRASI.orari, 700, 'working'];
+  if (via.endsWith('/risultato')) return [FRASI.apro, 550, 'solving'];
+  return [via.endsWith('/dati') ? FRASI.ultimo : FRASI.domanda, 550, 'working'];
+}
+/** Apre il velo (o, se è già aperto, ne cambia la frase). Torna null dove il velo non c'è. */
+function caricamento([frase, minimo, stato]) {
+  if (carico) return carico.cambia(frase, minimo, stato);
+  if (!LEAD || senzaVelo()) return null;
+  preparaCappa();
+  const t0 = performance.now();
+  let min = minimo;
+  let orb = null;
+  let chiuso = false;
+  const posto = document.createElement('div');
+  posto.className = 'rx-carico-orb';
+  posto.setAttribute('aria-hidden', 'true');
+  cappa.prepend(posto);
+  cappaTesto.textContent = frase;
+  cappa.classList.add('dentro');
+  document.documentElement.classList.add('rx-velo'); // le animazioni della pagina nuova aspettano che il velo si dissolva
+  void orbs().then((p) => { if (!chiuso && p) orb = p.mountOrb(posto, { state: stato, size: 64, box: 72, ink: 'currentColor', label: false }); });
+  const guasto = setTimeout(() => { velo.chiudi(); }, 20000); // mai un velo rimasto lì
+  const velo = {
+    cambia(nuova, m, s) {
+      if (chiuso) return velo;
+      if (cappaTesto.textContent !== nuova) {
+        cappaTesto.textContent = nuova;
+        cappaTesto.animate([{ opacity: 0, transform: 'translateY(4px)' }, { opacity: 1, transform: 'none' }], { duration: 180, easing: 'cubic-bezier(.2,.8,.2,1)' });
+      }
+      min = Math.max(min, m);
+      if (s) orb?.update({ state: s });
+      return velo;
+    },
+    /** Aspetta che il velo sia aperto da almeno `ms`. */
+    async attendi(ms) {
+      const resta = ms - (performance.now() - t0);
+      if (resta > 0) await new Promise((ok) => { setTimeout(ok, resta); });
+    },
+    /** Aspetta il tempo minimo (contato da quando il velo è comparso). */
+    async minimo() {
+      const resta = min - (performance.now() - t0);
+      if (resta > 0) await new Promise((ok) => { setTimeout(ok, resta); });
+    },
+    chiudi() {
+      if (chiuso) return;
+      chiuso = true;
+      clearTimeout(guasto);
+      if (carico === velo) carico = null;
+      cappa.classList.remove('dentro');
+      setTimeout(() => { document.documentElement.classList.remove('rx-velo'); }, 90); // partono quando il velo è già a metà
+      setTimeout(() => { orb?.destroy(); orb = null; posto.remove(); }, 220);
+    },
+  };
+  carico = velo;
+  return velo;
+}
+/** Il velo dice dove si arriva: le aree che si accendono, il risultato che si mette insieme. Si sa solo a risposta arrivata. */
+function fraseDiArrivo(arrivo, nuova, metodo) {
+  const via = arrivo.pathname;
+  if (via.includes('/ecco-')) {
+    const nome = nuova.querySelector('.area[aria-current] .area-nome')?.textContent?.trim();
+    return [nome ? `Accendo l’area ${nome}…` : FRASI.spunti, 1000, 'solving'];
+  }
+  if (via.endsWith('/risultato') && metodo === 'POST') return [FRASI.radiografia, 1200, 'solving'];
+  if (via.endsWith('/dati')) return [FRASI.ultimo, 550, 'working'];
+  return null;
 }
 
 // ---------- Doppio tocco (collaudo del 10/12/2026, due giri) ----------
@@ -282,6 +390,7 @@ document.addEventListener('submit', (e) => {
   accesa = b;
   parti();
   b.classList.add('acceso');
+  try { const dove = new URL(b.formAction || b.form?.action || '', location.href); if (delLead(dove)) caricamento(iniziale(dove, 'POST')); } catch { /* senza velo: la pillola si accende lo stesso */ }
   suonaSubito('clic');
   navigator.vibrate?.(12); // dove c'è (Android): un colpetto, come un tasto vero
   document.querySelector('.area[aria-current] .osso')?.animate(
@@ -396,6 +505,7 @@ document.addEventListener('submit', (e) => {
   const figli = b ? [...b.childNodes] : [];
   // Mentre salva: il bottone premuto (o la risposta toccata) è «occupato», anche per chi usa la voce.
   if (b?.dataset.attesa || b?.classList.contains('scelta')) b.setAttribute('aria-busy', 'true');
+  modulo.setAttribute('aria-busy', 'true');
   if (b?.dataset.attesa) {
     b.textContent = b.dataset.attesa;
     orbSulBottone(b);
@@ -405,6 +515,7 @@ document.addEventListener('submit', (e) => {
     sblocca = null;
     fermaBottone?.();
     b?.removeAttribute('aria-busy');
+    modulo.removeAttribute('aria-busy');
     if (b?.dataset.attesa) b.replaceChildren(...figli);
   };
   // Se la risposta tarda, dopo un po' il bottone torna: il server non salva due volte lo stesso modulo.
@@ -432,28 +543,39 @@ let nativo = false;
 let giro = 0;
 let qui = location.pathname + location.search;
 const delLead = (u) => u.origin === location.origin && u.pathname.startsWith('/r/');
-async function cambiaSchermata(dove, opzioni, normale) {
+async function cambiaSchermata(dove, opzioni, normale, conVelo = true) {
   const mio = ++giro;
-  // Verso «La tua radiografia» (o dai dati, che portano lì): la targa con l'orb e le parole, almeno 0,7 s e al più il tempo della risposta.
-  // Con «riduci movimento» o «risparmio dati» niente targa e nessuna attesa in più: la schermata arriva appena è pronta.
-  const targa = !quiete.matches && !navigator.connection?.saveData && (dove.pathname.endsWith('/risultato') || (opzioni.method === 'POST' && dove.pathname.endsWith('/dati')))
-    ? targaRisultato() : null;
-  const dalle = Date.now();
+  const metodo = opzioni.method ?? 'GET';
+  const velo = conVelo ? caricamento(iniziale(dove, metodo)) : null;
   let r, testo;
   try {
     r = await fetch(dove, { ...opzioni, credentials: 'same-origin', cache: 'no-store' });
     testo = await r.text();
-    if (targa) await new Promise((ok) => { setTimeout(ok, Math.max(0, 700 - (Date.now() - dalle))); });
   } catch {
-    targa?.();
+    velo?.chiudi(); // la rete non risponde: il velo sparisce e la pagina fa da sé (modulo normale, errore già previsto)
     if (mio === giro) normale();
     return;
   }
-  targa?.();
   if (mio !== giro) return; // intanto è partita un'altra richiesta: vale l'ultima
   const arrivo = new URL(r.url);
   const nuova = (r.headers.get('content-type') ?? '').includes('text/html') ? new DOMParser().parseFromString(testo, 'text/html') : null;
-  if (!nuova || !delLead(arrivo) || nuova.body.dataset.registro !== 'negozio') return location.assign(arrivo);
+  if (!nuova || !delLead(arrivo) || nuova.body.dataset.registro !== 'negozio') {
+    // Una pagina che non è una schermata (il ringraziamento): il velo tiene fino al minimo e la pagina nuova lo riprende e lo toglie, senza stacchi.
+    if (velo) {
+      await velo.minimo();
+      try { sessionStorage.setItem(CHIAVE_VELO, cappaTesto?.textContent ?? ''); } catch { /* senza memoria: nessun velo sulla pagina nuova */ }
+    }
+    return location.assign(arrivo);
+  }
+  if (velo) {
+    const arriva = fraseDiArrivo(arrivo, nuova, metodo);
+    if (arriva) {
+      if (arriva[1] >= 1200) await velo.attendi(550); // «Calcolo i conti…» si legge prima di «Metto insieme…»
+      velo.cambia(...arriva);
+    }
+    await velo.minimo();
+    if (mio !== giro) return;
+  }
   const adesso = arrivo.pathname + arrivo.search;
   if (adesso === qui) history.replaceState(null, '', adesso);
   else history.pushState(null, '', adesso);
@@ -474,6 +596,7 @@ async function cambiaSchermata(dove, opzioni, normale) {
   contaLeCifre();
   scene();
   suoniDellaSchermata();
+  velo?.chiudi(); // la schermata nuova è al suo posto: il velo si dissolve
 }
 document.addEventListener('click', (e) => {
   if (!LEAD || e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
@@ -481,7 +604,7 @@ document.addEventListener('click', (e) => {
   if (!a || a.target !== '' || a.hasAttribute('download') || a.hash !== '' || !delLead(a)) return;
   e.preventDefault();
   const dove = new URL(a.href);
-  void cambiaSchermata(dove, {}, () => { location.assign(dove); });
+  void cambiaSchermata(dove, {}, () => { location.assign(dove); }, !a.classList.contains('indietro'));
 });
 // Indietro e Avanti del browser: la schermata si richiede al server, che ha le risposte salvate. Un'ancora nella stessa pagina non conta.
 addEventListener('popstate', () => {
@@ -491,6 +614,7 @@ addEventListener('popstate', () => {
 // Safari, col tasto Indietro, rimostra la pagina dalla memoria: si richiede al server, che ha le risposte salvate.
 addEventListener('pageshow', (e) => {
   if (!e.persisted) return;
+  carico?.chiudi();
   document.body.hidden = true;
   location.reload();
 });

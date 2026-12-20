@@ -547,16 +547,23 @@ body[data-registro="negozio"] .av-scelta input:is([type="checkbox"],[type="radio
 .messaggio[data-segno="domanda"] .osso{box-shadow:0 0 18px 0 color-mix(in srgb,var(--rx-schermo-fioco) 30%,transparent)}
 .mess-arte .osso .av-ico{stroke-width:2.6}
 
-/* thinking orbs: lo spazio davanti alla parola del bottone che salva (sempre riservato, così niente salta) e la targa del passaggio al risultato */
+/* thinking orbs: lo spazio davanti alla parola del bottone che salva (sempre riservato, così niente salta; è il ripiego quando non c'è il velo) */
 .orb-spazio{display:inline-grid;place-items:center;flex:none;width:26px;height:26px}
 .orb-spazio canvas{display:block;width:26px;height:26px}
-.attesa-pagina{position:fixed;inset:0;z-index:70;display:grid;align-content:center;justify-items:center;gap:var(--av-4);padding:var(--av-5);background:color-mix(in srgb,var(--av-sfondo) 96%,transparent);color:var(--av-titolo);font-size:var(--av-t-l);font-weight:700;text-align:center;animation:rx-vela 180ms var(--av-esce) both}
-.attesa-targa{display:grid;place-items:center;width:116px;height:116px;border-radius:32px;background-color:var(--rx-schermo);
-  background-image:radial-gradient(100% 100% at 50% -20%,rgb(47 124 246/.45),transparent 70%),linear-gradient(var(--rx-schermo-filo) 1px,transparent 1px),linear-gradient(90deg,var(--rx-schermo-filo) 1px,transparent 1px);background-size:auto,100% 18px,18px 100%;
-  box-shadow:var(--rx-ombra-m);color:var(--rx-luce)}
-.attesa-targa canvas{display:block;width:72px;height:72px}
-@keyframes rx-vela{from{opacity:0}}
-@media (prefers-reduced-motion:reduce){.attesa-pagina{animation:none}}
+/* il loader dopo le risposte (20/12/2026): un velo del colore della lastra sopra tutta la pagina, orb grande e una frase. position: fixed: non sposta niente;
+   solo opacity e transform; chiuso è invisibile anche alla voce (visibility). Con «riduci movimento» e risparmio dati non viene nemmeno creato. */
+.rx-carico{--rx-schermo:#030A1A;--rx-schermo-testo:#EEF3F8;--rx-luce:var(--av-blu-300);font-family:"Plus Jakarta Sans",system-ui,-apple-system,"Segoe UI",sans-serif;position:fixed;inset:0;z-index:70;display:grid;align-content:center;justify-items:center;gap:var(--av-4);padding:max(var(--av-5),env(safe-area-inset-top)) max(var(--av-5),env(safe-area-inset-right)) max(var(--av-5),env(safe-area-inset-bottom)) max(var(--av-5),env(safe-area-inset-left));
+  background:radial-gradient(90% 60% at 50% 38%,rgb(47 124 246/.28),transparent 70%),color-mix(in srgb,var(--rx-schermo) 90%,transparent);-webkit-backdrop-filter:blur(6px);backdrop-filter:blur(6px);
+  color:var(--rx-schermo-testo);text-align:center;touch-action:none;overscroll-behavior:contain;
+  visibility:hidden;opacity:0;transition:opacity 180ms var(--av-esce),visibility 0s 180ms}
+.rx-carico.dentro{visibility:visible;opacity:1;transition:opacity 160ms var(--av-esce)}
+.rx-carico-orb{display:grid;place-items:center;width:72px;height:72px;color:var(--rx-luce);transform:scale(.92);transition:transform 220ms var(--av-esce)}
+.rx-carico.dentro .rx-carico-orb{transform:none}
+.rx-carico-orb canvas{display:block;width:72px;height:72px}
+.rx-carico-testo{max-width:20em;margin:0;font-weight:700;font-size:1.125rem;line-height:1.35;letter-spacing:-.01em;text-wrap:balance}
+@media (prefers-reduced-motion:reduce){.rx-carico,.rx-carico-orb{transition:none}}
+@media (prefers-reduced-transparency:reduce){.rx-carico{-webkit-backdrop-filter:none;backdrop-filter:none;background:var(--rx-schermo)}}
+@media (forced-colors:active){.rx-carico{background:Canvas;color:CanvasText}}
 
 /* attesa di un salvataggio: una luce che passa sul bottone (l'unico movimento che si ripete, e solo mentre si aspetta) */
 .av-btn,button.av-scelta{position:relative}
@@ -743,3 +750,47 @@ body[data-registro="negozio"] :is(.schermata-domanda,.schermata-spunto).av-corpo
   :is(.apertura,.risultato) .lastra .area-testi{min-width:0}
   .risultato .lastra .area:has(.area-link){padding-right:var(--av-4)}
 }
+
+/* ---------- 13. Il 3D legato ai progressi, transizioni, coreografie (20/12/2026) ---------- */
+/* il 3D: in «Ecco cosa vedo» sotto la clip c'è il poster di un attimo prima e la clip nuova entra in dissolvenza (300 ms), partendo dal suo poster */
+.scena img{position:absolute;inset:0;display:block;width:100%;height:100%;object-fit:cover;object-position:50% 46%;transform:scale(1.5);mix-blend-mode:lighten;-webkit-mask-image:radial-gradient(ellipse 50% 50% at 50% 50%,#000 66%,transparent 100%);mask-image:radial-gradient(ellipse 50% 50% at 50% 50%,#000 66%,transparent 100%)}
+.scena--sale video{position:relative}
+@keyframes rx-3d-su{from{opacity:0}}
+@keyframes rx-3d-giu{to{opacity:0;visibility:hidden}}
+@keyframes rx-respiro{50%{scale:1.03}}
+@media (prefers-reduced-motion:no-preference){
+  .scena--sale video{animation:rx-3d-su 300ms var(--av-esce) 260ms backwards}
+  .scena--sale img{animation:rx-3d-giu 1ms linear 640ms forwards}
+  /* mentre il velo del loader copre la pagina le animazioni d'arrivo aspettano: partono quando il velo si dissolve */
+  html.rx-velo *,html.rx-velo *::before,html.rx-velo *::after{animation-play-state:paused!important}
+
+  /* risultato: la coreografia. Le 5 aree si accendono una dopo l'altra (110 ms) con la spia che scatta, poi i conteggi, poi gli spunti a cascata, poi il pulsante respira */
+  .risultato .area:nth-child(1) .osso{animation:rx-accende var(--av-normale) var(--av-esce) 0ms both,rx-scatta 300ms var(--av-esce) 160ms backwards}
+  .risultato .area:nth-child(2) .osso{animation:rx-accende var(--av-normale) var(--av-esce) 110ms both,rx-scatta 300ms var(--av-esce) 270ms backwards}
+  .risultato .area:nth-child(3) .osso{animation:rx-accende var(--av-normale) var(--av-esce) 220ms both,rx-scatta 300ms var(--av-esce) 380ms backwards}
+  .risultato .area:nth-child(4) .osso{animation:rx-accende var(--av-normale) var(--av-esce) 330ms both,rx-scatta 300ms var(--av-esce) 490ms backwards}
+  .risultato .area:nth-child(5) .osso{animation:rx-accende var(--av-normale) var(--av-esce) 440ms both,rx-scatta 300ms var(--av-esce) 600ms backwards}
+  .risultato .area .area-stato::before{animation:rx-spia 260ms var(--av-esce) backwards}
+  .risultato .area:nth-child(1) .area-stato::before{animation-delay:200ms}.risultato .area:nth-child(2) .area-stato::before{animation-delay:310ms}
+  .risultato .area:nth-child(3) .area-stato::before{animation-delay:420ms}.risultato .area:nth-child(4) .area-stato::before{animation-delay:530ms}
+  .risultato .area:nth-child(5) .area-stato::before{animation-delay:640ms}
+  .riepilogo li:nth-child(1){animation-delay:760ms}.riepilogo li:nth-child(2){animation-delay:840ms}.riepilogo li:nth-child(3){animation-delay:920ms}.riepilogo li:nth-child(4){animation-delay:1000ms}
+  .risultato .spunti-forti .spunto{animation:rx-sale 380ms var(--av-esce) backwards}
+  .risultato .spunti-forti .spunto:nth-child(1){animation-delay:1000ms}.risultato .spunti-forti .spunto:nth-child(2){animation-delay:1120ms}.risultato .spunti-forti .spunto:nth-child(3){animation-delay:1240ms}
+  .risultato .spunti-forti .spunto:target{animation:rx-illumina 1400ms var(--av-esce) both}
+  .prenota[data-dove="alto"] .prenota-btn{animation:rx-respiro 2400ms ease-in-out 2600ms 2}
+  /* «Ecco cosa vedo»: la vertebra dell'area appena finita si accende e «scatta»; gli spunti entrano uno alla volta */
+  body:has(.schermata-spunto) .area[aria-current] .osso{animation:rx-accende var(--av-normale) var(--av-esce) 180ms both,rx-scatta 340ms var(--av-esce) 420ms backwards}
+  .schermata-spunto .spunto{animation:rx-sale 360ms var(--av-esce) backwards}
+  .schermata-spunto .spunto:nth-child(1){animation-delay:420ms}.schermata-spunto .spunto:nth-child(2){animation-delay:580ms}.schermata-spunto .spunto:nth-child(3){animation-delay:740ms}.schermata-spunto .spunto:nth-child(n+4){animation-delay:900ms}
+
+}
+/* telefoni stretti (fino a 389 px): la mappa del risultato e dell'apertura con testi un po' più piccoli (meno a capo) e i conteggi più compatti, due per riga */
+@media (max-width:389px){
+  :is(.apertura,.risultato) .lastra .aree{--nome:.9375rem;--stato:.8125rem;--colonna:6px}
+  :is(.apertura,.risultato) .lastra .area-stato{gap:6px}
+  .riepilogo{justify-content:center;gap:var(--av-2)}
+  .riepilogo li{padding:6px 12px;gap:6px;font-size:.875rem}
+  .riepilogo .n{font-size:1rem}
+}
+@media (prefers-reduced-motion:reduce){.scena .scena-prima{display:none}}

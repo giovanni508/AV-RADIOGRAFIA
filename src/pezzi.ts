@@ -68,7 +68,7 @@ export function guscio(titolo: string, corpo: Html, registro: 'negozio' | 'lavor
 <link rel="icon" href="/logo/icona-app.svg">
 <link rel="stylesheet" href="/stile/av.css">
 <link rel="stylesheet" href="/radiografia.css">
-<script src="/stile/av.js" defer></script>
+${registro === 'negozio' && new Html('<noscript><link rel="stylesheet" href="/transizioni.css"></noscript>\n')}<script src="/stile/av.js" defer></script>
 <script src="/radiografia.js" defer></script>
 </head>
 <body class="av" data-registro="${registro}">

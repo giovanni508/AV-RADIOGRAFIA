@@ -1,0 +1,16 @@
+/* Transizioni fra pagine (View Transitions fra documenti), 20/12/2026.
+   Servono a chi naviga davvero da una pagina all'altra: senza JavaScript (ogni risposta è una pagina nuova). Con JavaScript le schermate si cambiano senza
+   ricaricare e il passaggio lo fa il loader (radiografia.js): per questo questo file sta dentro un <noscript> e a chi ha JavaScript non arriva (il passaggio
+   fra documenti, mentre il loader copre la pagina, si interromperebbe con un errore). Dura al massimo 260 ms, solo opacity e transform, solo con «riduci movimento»
+   spento. Dove il browser non le sa fare non succede niente (nessun lampo): la regola @view-transition viene ignorata. */
+@media (prefers-reduced-motion:no-preference){
+  @view-transition{navigation:auto}
+  body[data-registro="negozio"] .lastra{view-transition-name:rx-lastra}
+  body[data-registro="negozio"] h1{view-transition-name:rx-titolo}
+  body[data-registro="negozio"] .av-basso--azione{view-transition-name:rx-barra}
+  ::view-transition-group(*){animation-duration:260ms;animation-timing-function:cubic-bezier(.2,.8,.2,1)}
+  ::view-transition-old(root){animation:rx-vt-fuori 140ms ease-out both}
+  ::view-transition-new(root){animation:rx-vt-dentro 200ms ease-out both}
+}
+@keyframes rx-vt-fuori{to{opacity:0}}
+@keyframes rx-vt-dentro{from{opacity:0}}

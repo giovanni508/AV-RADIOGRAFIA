@@ -41,6 +41,7 @@ async function pagina(t: TestContext, o: { larghezza?: number; altezza?: number;
  */
 async function aPosto(p: Page, dove: string) {
   await pronta(p); // si misura la pagina viva: durante l'attesa all'arrivo risposte e bottoni sono più chiari apposta
+  await p.evaluate(() => Promise.all(document.getAnimations().map((a) => a.finished.catch(() => null)))); // (e dopo il passaggio fra pagine: ridimensionare la finestra lo interromperebbe)
   const misura = p.viewportSize();
   assert.ok(misura);
   await p.setViewportSize({ width: misura.width, height: Math.max(780, await p.evaluate(() => document.documentElement.scrollHeight)) });
@@ -106,7 +107,7 @@ async function statoBrowser(b: Banco, p: Page) {
 }
 const erroriDi = (p: Page) => {
   const errori: string[] = [];
-  p.on('console', (m) => { if (m.type() === 'error') errori.push(m.text()); });
+  p.on('console', (m) => { if (m.type() === 'error') errori.push(`${m.text()} [${p.url()}]`); });
   p.on('pageerror', (e) => errori.push(e.message));
   return errori;
 };
@@ -459,7 +460,7 @@ test('i suoni e le orb non fanno nascere errori: tocco su una risposta, «Ecco c
   await pronta(p);
   await p.getByRole('link', { name: 'Vedi la tua radiografia' }).click();
   await p.locator('.risultato').waitFor();
-  assert.equal(await p.locator('.attesa-pagina').count(), 0);
+  assert.equal(await p.locator('.rx-carico.dentro').count(), 0);
   assert.deepEqual(errori, []);
 });
 
@@ -647,4 +648,306 @@ test('le pagine di messaggio e la privacy passano axe', async (t) => {
   await schermata(p, 'Qui non c’è niente', '404');
   await p.goto(`${b.base}/privacy`);
   await p.getByRole('heading', { name: 'Informativa privacy' }).waitFor();
+});
+
+// ---------- Il loader dopo le risposte (20/12/2026): il velo con l'orb e una frase ----------
+/** Registra dentro la pagina quando il velo si apre e si chiude, e le frasi che mostra: il velo sta su <html>, sopravvive al cambio di schermata. */
+const registraVelo = (p: Page) => p.evaluate(() => {
+  const w = window as unknown as { __v: { t: number; cosa: string; frase?: string }[]; __o?: MutationObserver; __c?: () => void };
+  w.__o?.disconnect(); // (un registro solo: registrare due volte nella stessa pagina non deve raddoppiare gli eventi)
+  if (w.__c) document.removeEventListener('click', w.__c, true);
+  try { sessionStorage.removeItem('__v'); } catch { /* niente memoria */ }
+  w.__v = [];
+  const salva = () => { try { sessionStorage.setItem('__v', JSON.stringify(w.__v)); } catch { /* niente memoria */ } };
+  let aperto = false;
+  let frase = '';
+  const guarda = () => {
+    const c = document.querySelector('.rx-carico');
+    if (!c) return;
+    const on = c.classList.contains('dentro');
+    const f = c.textContent ?? '';
+    if (on !== aperto) { aperto = on; w.__v.push({ t: performance.now(), cosa: on ? 'apre' : 'chiude', frase: f }); salva(); }
+    if (on && f !== frase) { frase = f; w.__v.push({ t: performance.now(), cosa: 'frase', frase: f }); salva(); }
+    if (!on) frase = '';
+  };
+  w.__o = new MutationObserver(guarda);
+  w.__o.observe(document.documentElement, { subtree: true, attributes: true, childList: true, characterData: true, attributeFilter: ['class'] });
+  w.__c = () => { w.__v.push({ t: performance.now(), cosa: 'tocco' }); salva(); };
+  document.addEventListener('click', w.__c, true);
+});
+const leggiVelo = (p: Page) => p.evaluate(() => { try { return JSON.parse(sessionStorage.getItem('__v') ?? '[]') as { t: number; cosa: string; frase?: string }[]; } catch { return []; } });
+const dopoVelo = async (p: Page) => { await p.waitForFunction(() => { const c = document.querySelector('.rx-carico'); return !!c && !c.classList.contains('dentro'); }, undefined, { polling: 25 }); return leggiVelo(p); };
+const durata = (v: { t: number; cosa: string }[]) => {
+  const apre = v.find((x) => x.cosa === 'apre');
+  const chiude = v.find((x) => x.cosa === 'chiude');
+  assert.ok(apre && chiude, `il velo non si è aperto e chiuso: ${JSON.stringify(v)}`);
+  return { dalTocco: apre.t - (v.find((x) => x.cosa === 'tocco')?.t ?? apre.t), aperto: chiude.t - apre.t, frasi: v.filter((x, i) => x.cosa === 'frase' && (v.slice(0, i).findLast((y) => y.cosa === 'frase') as { frase?: string } | undefined)?.frase !== (x as { frase?: string }).frase).map((x) => (x as { frase?: string }).frase) };
+};
+
+test('loader: dopo una risposta il velo compare subito (entro 80 ms), resta almeno 550 ms con la sua frase e poi scompare; il flusso non si rompe', async (t) => {
+  const b = await banco(t);
+  const p = await pagina(t);
+  const errori = erroriDi(p);
+  await p.context().addCookies([conRisposte(b)]);
+  await p.goto(`${b.base}/r/fascia`);
+  await p.getByRole('heading', { level: 1 }).waitFor();
+  await pronta(p);
+  await registraVelo(p);
+  await p.getByRole('button', { name: '10.000-25.000 €', exact: true }).click();
+  await p.getByRole('heading', { level: 1 }).filter({ hasNotText: /incassi/ }).waitFor();
+  const v = await dopoVelo(p);
+  const d = durata(v);
+  assert.ok(d.dalTocco <= 80, `il velo è comparso ${d.dalTocco} ms dopo il tocco`);
+  assert.ok(d.aperto >= 540, `il velo è rimasto aperto solo ${d.aperto} ms`);
+  assert.ok(d.aperto <= 1400, `il velo è rimasto aperto troppo: ${d.aperto} ms`);
+  assert.equal(d.frasi[0], 'Leggo la tua risposta…');
+  assert.equal(await p.locator('.rx-carico').evaluate((e) => getComputedStyle(e).visibility), 'hidden'); // chiuso: invisibile anche alla voce
+  assert.equal(await p.locator('.rx-carico').getAttribute('role'), 'status');
+  assert.equal(await p.locator('.rx-carico').getAttribute('aria-live'), 'polite');
+  assert.equal(await p.locator('.rx-carico canvas').count(), 0); // l'orb è smontata
+  assert.deepEqual(errori, []);
+});
+
+test('loader: verso «Ecco cosa vedo» dice quale area si accende e dura almeno un secondo; dai dati «Calcolo i conti» poi «Metto insieme la tua radiografia» (almeno 1,2 s); prenota: orari e conferma', async (t) => {
+  const b = await banco(t);
+  const p = await pagina(t);
+  const errori = erroriDi(p);
+  await p.context().addCookies([conRisposte(b, { risposte: { vecchia: null, canali: null, pubblicita: null, contatti: null, quanti: null, margine: null } })]);
+  await p.goto(`${b.base}/r/vecchia`);
+  await p.getByRole('heading', { level: 1 }).waitFor();
+  await pronta(p);
+  await registraVelo(p);
+  await tocca(p, '10-30%');
+  await p.getByRole('heading', { name: 'Ecco cosa vedo' }).waitFor();
+  let d = durata(await dopoVelo(p));
+  assert.ok(d.dalTocco <= 80, `ecco: comparso dopo ${d.dalTocco} ms`);
+  assert.ok(d.aperto >= 950, `ecco: aperto solo ${d.aperto} ms`);
+  assert.equal(d.frasi.at(-1), 'Accendo l’area Magazzino…');
+
+  // I dati: la frase dei conti, poi quella della radiografia; il velo resta almeno 1,2 s.
+  const dati = await pagina(t);
+  await dati.context().addCookies([conRisposte(b)]);
+  await dati.goto(`${b.base}/r/dati`);
+  await dati.getByRole('heading', { name: 'I tuoi dati' }).waitFor();
+  b.avanti(20_000);
+  await dati.getByLabel('Il tuo nome').fill('Carla Prova');
+  await dati.getByLabel('Nome del negozio').fill('Negozio Esempio Tre');
+  await dati.getByLabel('Città').fill('Napoli');
+  await dati.getByLabel('Telefono').fill('333 123 4567');
+  await dati.getByLabel('La tua email').fill('carla@esempio.test');
+  await dati.getByLabel(/Ho letto/).check();
+  await pronta(dati);
+  await registraVelo(dati);
+  await dati.getByRole('button', { name: 'Vedi la tua radiografia' }).click();
+  await dati.locator('.risultato').waitFor();
+  d = durata(await dopoVelo(dati));
+  assert.deepEqual(d.frasi, ['Calcolo i conti del tuo negozio…', 'Metto insieme la tua radiografia…']);
+  assert.ok(d.aperto >= 1150, `radiografia: aperto solo ${d.aperto} ms`);
+  assert.equal(await dati.locator('form[aria-busy="true"]').count(), 0);
+
+  // Prenota: il link che legge gli orari, poi la conferma, che porta al ringraziamento (pagina nuova: il velo passa e si dissolve).
+  await pronta(dati);
+  await registraVelo(dati);
+  await dati.getByRole('link', { name: 'Prenota la call' }).first().click();
+  await dati.locator('.orari .av-scelta').first().waitFor();
+  d = durata(await dopoVelo(dati));
+  assert.deepEqual(d.frasi, ['Controllo gli orari liberi…']);
+  assert.ok(d.aperto >= 650, `orari: aperto solo ${d.aperto} ms`);
+  await pronta(dati);
+  await registraVelo(dati);
+  await dati.locator('.orari .av-scelta').first().click();
+  await dati.getByRole('button', { name: 'Prenota la call' }).click();
+  await dati.getByRole('heading', { level: 1, name: 'Call prenotata' }).waitFor();
+  await dati.waitForFunction(() => { const c = document.querySelector('.rx-carico'); return !c || !c.classList.contains('dentro'); }, undefined, { polling: 25 });
+  assert.equal(b.ghl.appuntamenti.length, 1);
+  assert.deepEqual(errori, []);
+});
+
+test('loader: con la risposta lenta resta fino all’arrivo, blocca i tocchi (niente doppio invio), il modulo è aria-busy e il velo passa axe; se la rete cade sparisce e la pagina fa da sé', async (t) => {
+  const b = await banco(t);
+  const p = await pagina(t);
+  await p.context().addCookies([conRisposte(b)]);
+  await p.goto(`${b.base}/r/fascia`);
+  await p.getByRole('heading', { level: 1 }).waitFor();
+  await pronta(p);
+  let richieste = 0;
+  await p.route('**/r/fascia', async (r) => {
+    if (r.request().method() !== 'POST') return r.continue();
+    richieste++;
+    await new Promise((ok) => { setTimeout(ok, 1500); });
+    return r.continue();
+  });
+  await registraVelo(p);
+  const inizio = Date.now();
+  await p.getByRole('button', { name: '10.000-25.000 €', exact: true }).click();
+  await p.waitForFunction(() => document.querySelector('.rx-carico.dentro') !== null);
+  await p.waitForTimeout(400);
+  assert.equal(await p.locator('form[aria-busy="true"]').count(), 1);
+  // axe sul velo aperto (testo chiaro sul velo scuro, regione viva)
+  await p.evaluate(axe);
+  const guasti = await p.evaluate(async () => {
+    const r = await (globalThis as unknown as { axe: { run: (d: Element, o: object) => Promise<{ violations: { id: string; nodes: { html: string }[] }[] }> } }).axe
+      .run(document.querySelector('.rx-carico') as Element, { runOnly: ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'] });
+    return r.violations.map((v) => `${v.id}: ${v.nodes.map((n) => n.html).join(' | ')}`);
+  });
+  assert.deepEqual(guasti, []);
+  // un altro tocco, sul punto di un'altra risposta, non passa (il velo copre tutto) e non parte un secondo invio
+  await p.mouse.click(195, 760);
+  await p.mouse.click(195, 540);
+  await p.getByRole('heading', { level: 1 }).filter({ hasNotText: /incassi/ }).waitFor();
+  assert.equal(richieste, 1);
+  const d = durata(await dopoVelo(p));
+  assert.ok(Date.now() - inizio >= 1450 && d.aperto >= 1450, `il velo si è chiuso prima della risposta (${d.aperto} ms)`);
+
+  // La rete cade alla prima richiesta: il velo sparisce subito e la pagina riprova da sé, col modulo normale.
+  const q = await pagina(t);
+  await q.context().addCookies([conRisposte(b)]);
+  await q.goto(`${b.base}/r/fascia`);
+  await q.getByRole('heading', { level: 1 }).waitFor();
+  await pronta(q);
+  let n = 0;
+  await q.route('**/r/fascia', async (r) => {
+    if (r.request().method() !== 'POST') return r.continue();
+    if (n++ === 0) return r.abort('connectionreset');
+    return r.continue(); // il secondo invio è quello normale del browser
+  });
+  await registraVelo(q);
+  await q.getByRole('button', { name: '10.000-25.000 €', exact: true }).click();
+  await q.getByRole('heading', { level: 1 }).filter({ hasNotText: /incassi/ }).waitFor();
+  const v = await leggiVelo(q); // (la pagina si è ricaricata: il registro sta nella memoria della scheda)
+  const apre = v.find((x) => x.cosa === 'apre');
+  const chiude = v.find((x) => x.cosa === 'chiude');
+  assert.ok(apre && chiude && chiude.t - apre.t < 540, `con la rete caduta il velo doveva sparire subito: ${JSON.stringify(v)}`);
+});
+
+test('loader: con «riduci movimento» non c’è nessun velo e nessuna attesa in più; senza JavaScript la pagina non lo porta', async (t) => {
+  const b = await banco(t);
+  const p = await pagina(t, { calmo: true });
+  await p.context().addCookies([conRisposte(b)]);
+  await p.goto(`${b.base}/r/fascia`);
+  await p.getByRole('heading', { level: 1 }).waitFor();
+  await pronta(p);
+  await registraVelo(p);
+  const inizio = Date.now();
+  await p.getByRole('button', { name: '10.000-25.000 €', exact: true }).click();
+  await p.getByRole('heading', { level: 1 }).filter({ hasNotText: /incassi/ }).waitFor();
+  assert.ok(Date.now() - inizio < 540, `con «riduci movimento» la schermata deve arrivare appena pronta (${Date.now() - inizio} ms)`);
+  assert.deepEqual((await leggiVelo(p)).filter((x) => x.cosa === 'apre'), []);
+  assert.equal(await p.locator('.rx-carico.dentro').count(), 0);
+
+  const senza = await pagina(t, { js: false });
+  await senza.context().addCookies([conRisposte(b)]);
+  await senza.goto(`${b.base}/r/fascia`);
+  assert.equal(await senza.locator('.rx-carico').count(), 0);
+  await senza.getByRole('button', { name: '10.000-25.000 €', exact: true }).click();
+  await senza.getByRole('heading', { level: 1 }).filter({ hasNotText: /incassi/ }).waitFor();
+});
+
+// ---------- Il 3D legato ai progressi, transizioni, coreografie (20/12/2026) ----------
+const scenaDi = (p: Page) => p.evaluate(() => {
+  const s = document.querySelector('.scena');
+  const v = document.querySelector('.scena video');
+  const prima = document.querySelector('.scena .scena-prima');
+  const fatte = [...document.querySelectorAll('.lastra .area')].filter((a) => ['forza', 'approfondire', 'subito', 'scoprire'].includes((a as HTMLElement).dataset['stato'] ?? '')).length;
+  return {
+    aree: (s as HTMLElement | null)?.dataset['aree'] ?? null, video: document.querySelectorAll('video').length, poster: v?.getAttribute('poster') ?? null,
+    sorgenti: [...document.querySelectorAll('.scena video source')].map((x) => x.getAttribute('src') ?? ''),
+    prima: prima?.getAttribute('src') ?? null, fatte, preload: v?.getAttribute('preload') ?? null,
+  };
+});
+
+test('il 3D segue i progressi: loop all’apertura, sK con K = aree finite (coerente con la mappa), s5 su dati, risultato, prenota e ringraziamento; un solo video per pagina, poster sempre, mp4 prima di webm', async (t) => {
+  const b = await banco(t);
+  const p = await pagina(t);
+  const prova = async (cookie: ReturnType<typeof conRisposte> | null, via: string, aree: string, poster: string) => {
+    await p.context().clearCookies();
+    if (cookie) await p.context().addCookies([cookie]);
+    await p.goto(`${b.base}${via}`);
+    await p.getByRole('heading', { level: 1 }).waitFor();
+    const s = await scenaDi(p);
+    assert.equal(s.aree, aree, `${via}: aree`);
+    assert.equal(s.video, 1, `${via}: un solo video`);
+    assert.equal(s.poster, `/media/${poster}.webp`, `${via}: poster`);
+    assert.equal(s.preload, 'metadata', `${via}: preload`);
+    const clip = poster === 'radiografia-poster' ? 'radiografia-loop' : poster;
+    assert.deepEqual(s.sorgenti, [`/media/${clip}.mp4`, `/media/${clip}.webm`], `${via}: mp4 prima di webm`);
+    if (aree !== 'loop' && !via.startsWith('/grazie')) assert.equal(s.fatte, Number(aree), `${via}: la mappa e il 3D devono dire lo stesso numero di aree finite`);
+    return s;
+  };
+  const meta = conRisposte(b, { risposte: { vecchia: null, canali: null, pubblicita: null, contatti: null, quanti: null, margine: null } });
+  await prova(null, '/', 'loop', 'radiografia-poster');
+  await prova(b.cookiePer(), '/r/tipo', '0', 'radiografia-s0');
+  await prova(meta, '/r/vecchia', '1', 'radiografia-s1');
+  const ecco = await prova(meta, '/r/ecco-vendite', '1', 'radiografia-s1');
+  assert.equal(ecco.prima, '/media/radiografia-s0.webp', 'in «Ecco cosa vedo» sotto la clip c’è il poster di un attimo prima');
+  assert.equal(await p.locator('.scena--sale').count(), 1);
+  const piena = conRisposte(b, { dati: true });
+  for (const via of ['/r/dati', '/r/prenota', '/r/risultato']) await prova(piena, via, '5', 'radiografia-s5');
+  await prova(piena, '/grazie', '5', 'radiografia-s5');
+  assert.equal((await scenaDi(p)).prima, null);
+  // La dissolvenza è solo CSS: poster di prima sotto, clip nuova sopra che entra in 300 ms; senza JavaScript funziona uguale.
+  await p.context().clearCookies();
+  await p.context().addCookies([meta]);
+  await p.goto(`${b.base}/r/ecco-vendite`);
+  const durata = await p.evaluate(() => getComputedStyle(document.querySelector('.scena--sale video') as Element).animationDuration);
+  assert.equal(durata, '0.3s');
+});
+
+test('3D con «riduci movimento» o senza JavaScript: solo il poster, il video non parte; nessun contenuto resta invisibile senza animazioni', async (t) => {
+  const b = await banco(t);
+  const p = await pagina(t, { calmo: true });
+  await p.context().addCookies([conRisposte(b, { dati: true })]);
+  await p.goto(`${b.base}/r/risultato`);
+  await p.locator('.risultato').waitFor();
+  await p.waitForTimeout(600);
+  assert.equal(await p.evaluate(() => (document.querySelector('.scena video') as HTMLVideoElement).paused), true);
+  assert.equal(await p.locator('.scena-prima').count(), 0);
+  const invisibili = await p.evaluate(() => [...document.querySelectorAll('.risultato .spunto, .riepilogo li, .risultato .area, .prenota-btn, .risultato .osso, .lastra')]
+    .filter((e) => getComputedStyle(e).opacity !== '1' || getComputedStyle(e).visibility === 'hidden').map((e) => e.className));
+  assert.deepEqual(invisibili, []);
+  assert.equal(await p.evaluate(() => document.getAnimations().length), 0);
+  await p.goto(`${b.base}/r/ecco-vendite`).catch(() => null);
+  // «Ecco cosa vedo» con riduci movimento: la clip nuova è già al suo posto (nessuna dissolvenza)
+  await p.context().clearCookies();
+  await p.context().addCookies([conRisposte(b, { risposte: { vecchia: null, canali: null, pubblicita: null, contatti: null, quanti: null, margine: null } })]);
+  await p.goto(`${b.base}/r/ecco-vendite`);
+  await p.locator('.scena').waitFor();
+  assert.equal(await p.evaluate(() => getComputedStyle(document.querySelector('.scena video') as Element).opacity), '1');
+  assert.equal(await p.evaluate(() => getComputedStyle(document.querySelector('.scena-prima') as Element).display), 'none');
+
+  // Senza JavaScript: poster e video presenti nel markup, e le transizioni fra pagine arrivano da un <noscript>.
+  const senza = await pagina(t, { js: false });
+  await senza.context().addCookies([conRisposte(b, { dati: true })]);
+  const r = await senza.goto(`${b.base}/r/risultato`);
+  assert.ok(r);
+  const sorgente = await r.text();
+  assert.match(sorgente, /<noscript><link rel="stylesheet" href="\/transizioni\.css"><\/noscript>/);
+  assert.equal((sorgente.match(/<video /g) ?? []).length, 1);
+  const css = await senza.request.get(`${b.base}/transizioni.css`);
+  assert.equal(css.status(), 200);
+  assert.match(await css.text(), /@view-transition\{navigation:auto\}/);
+  assert.doesNotMatch(readFileSync(new URL('../pubblico/radiografia.css', import.meta.url), 'utf8'), /@view-transition/);
+});
+
+test('il risultato si accende in sequenza (110 ms fra un’area e l’altra), poi i conteggi, gli spunti a cascata e il pulsante che respira; contenuti al loro posto alla fine', async (t) => {
+  const b = await banco(t);
+  const p = await pagina(t);
+  await p.context().addCookies([conRisposte(b, { dati: true })]);
+  await p.goto(`${b.base}/r/risultato`);
+  await p.locator('.risultato').waitFor();
+  const ritardi = await p.evaluate(() => [...document.querySelectorAll('.risultato .area .osso')].map((o) => getComputedStyle(o).animationDelay.split(',')[0]));
+  assert.deepEqual(ritardi, ['0s', '0.11s', '0.22s', '0.33s', '0.44s']);
+  const spunti = await p.evaluate(() => [...document.querySelectorAll('.risultato .spunti-forti .spunto')].map((o) => getComputedStyle(o).animationDelay));
+  assert.ok(spunti.length > 0 && spunti.every((d, i) => i === 0 || parseFloat(d) > parseFloat(spunti[i - 1] ?? '0')), `gli spunti non sono a cascata: ${spunti.join(' ')}`);
+  assert.match(await p.evaluate(() => getComputedStyle(document.querySelector('.prenota[data-dove="alto"] .prenota-btn') as Element).animationName), /rx-respiro/);
+  await p.evaluate(() => Promise.all(document.getAnimations().filter((a) => a.effect?.getTiming().iterations !== Infinity).map((a) => a.finished.catch(() => null))));
+  const nascosti = await p.evaluate(() => [...document.querySelectorAll('.risultato .spunto, .riepilogo li, .risultato .area')].filter((e) => Number(getComputedStyle(e).opacity) < 1).length);
+  assert.equal(nascosti, 0);
+  // «Ecco cosa vedo»: gli spunti entrano uno alla volta
+  await p.context().clearCookies();
+  await p.context().addCookies([conRisposte(b)]);
+  await p.goto(`${b.base}/r/ecco-magazzino`);
+  await p.locator('.schermata-spunto').waitFor();
+  const eccoRitardi = await p.evaluate(() => [...document.querySelectorAll('.schermata-spunto .spunto')].map((o) => getComputedStyle(o).animationDelay));
+  assert.ok(eccoRitardi.length >= 1);
 });
