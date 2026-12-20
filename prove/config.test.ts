@@ -183,3 +183,14 @@ test('online si risponde solo all’indirizzo pubblico (Host), e i moduli devono
   assert.equal((await modulo('https://altro.esempio.test')).codice, 403);
   assert.equal((await modulo('https://radiografia.esempio.test')).codice, 303);
 });
+
+test('/stato dice solo sì o no: calendario configurato e invio al CRM, mai un valore', async (t) => {
+  const acceso = await banco(t);
+  const r = await acceso.cliente().chiama('/stato');
+  assert.equal(r.codice, 200);
+  assert.match(r.risposta.headers.get('content-type') ?? '', /^application\/json/);
+  assert.equal(r.risposta.headers.get('cache-control'), 'no-store');
+  assert.deepEqual(JSON.parse(r.testo), { prenotazione: true, crm: true });
+  const spento = await banco(t, undefined, { ghl: false, crm: false });
+  assert.deepEqual(JSON.parse((await spento.cliente().chiama('/stato')).testo), { prenotazione: false, crm: false });
+});

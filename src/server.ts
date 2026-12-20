@@ -226,6 +226,12 @@ async function rispondi(a: Ambiente, req: IncomingMessage, res: ServerResponse, 
     }
   }
   if (via === '/privacy' && metodo === 'GET') return pagina(res, 200, paginaPrivacy(), extra);
+  // Solo due sì/no, mai valori: serve a vedere da fuori se il rilascio ha il token del calendario e l'invio al CRM.
+  if (via === '/stato' && metodo === 'GET') {
+    res.writeHead(200, { ...INTESTAZIONI, 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' })
+      .end(JSON.stringify({ prenotazione: a.ghl !== null, crm: a.crm !== null }));
+    return;
+  }
 
   // Prima si aspetta tutto il modulo, poi si guarda chi è.
   let m = new URLSearchParams();
