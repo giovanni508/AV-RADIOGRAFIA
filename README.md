@@ -56,6 +56,7 @@ Cosa deve fare e perché: `SPEC.md` (con le ipotesi da confermare e cosa cambia 
 | `src/regole.ts` | i conti, «torna», le domande consigliate, gli orari: funzioni pure |
 | `src/spunti.ts` | stati delle aree, spunti, i 3 più forti, «Cosa vediamo insieme in call»: funzioni pure |
 | `src/radiografie.ts` | unica porta verso radiografie, risposte e prenotazioni |
+| `src/calendario.ts` | il file .ics della call prenotata («Aggiungi al calendario»), generato al volo |
 | `src/ghl.ts` | configurazione e tutte le chiamate a GoHighLevel, con scadenza e risposte controllate |
 | `src/invii.ts` | la coda degli invii verso GoHighLevel, la nota col riassunto, la prenotazione nel calendario |
 | `supabase/migrations/` | lo schema del database, in ordine (Postgres, Supabase) |

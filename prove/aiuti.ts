@@ -12,6 +12,7 @@ import { creaLink } from '../src/radiografie.ts';
 import { ClienteGhl } from '../src/ghl.ts';
 import { Coda } from '../src/invii.ts';
 import { creaServer, Fretta } from '../src/server.ts';
+import { WebhookCrm } from '../src/webhook.ts';
 import { CONFIG_PROVA, fintoGhl } from './finto-ghl.ts';
 import { databaseNuovo } from './postgres.ts';
 
@@ -21,7 +22,7 @@ import { databaseNuovo } from './postgres.ts';
  * finto può chiedere una pagina e mandarne subito il modulo; con `{ frettaVera: true }` conta il tempo vero.
  * Con `{ ghl: true }` GoHighLevel è acceso e parla col finto GoHighLevel locale (prove/finto-ghl.ts), con le chiamate che scadono a 300 ms.
  */
-export async function banco(t: TestContext, inizio = '2026-12-08T12:00:00Z', o: { frettaVera?: boolean; ghl?: boolean; sito?: Partial<Sito> } = {}) {
+export async function banco(t: TestContext, inizio = '2026-12-08T12:00:00Z', o: { frettaVera?: boolean; ghl?: boolean; sito?: Partial<Sito>; crm?: typeof fetch } = {}) {
   const indirizzi = await databaseNuovo();
   const db = apri(indirizzi.urlApp, { massimo: 5 });
   const orologio = { adesso: Temporal.Instant.from(inizio) };
@@ -32,7 +33,9 @@ export async function banco(t: TestContext, inizio = '2026-12-08T12:00:00Z', o: 
   const ghl = o.ghl === true ? await fintoGhl(t, ms) : null;
   const coda = ghl === null ? null : new Coda(db, new ClienteGhl(CONFIG_PROVA, { api: ghl.url, scadenzaMs: 300, ora: ms }), { ora: ms });
   const sito = sitoLocale(leggiContenuti(), o.sito ?? {});
-  const server = creaServer(db, { sito, adesso: () => orologio.adesso, fretta: new Fretta(o.frettaVera === true ? undefined : () => (finto += 1000)), coda });
+  // Il webhook del CRM, con la rete finta di `o.crm`; i giri li fa la prova (`crm.giro()`), mai in sottofondo.
+  const crm = o.crm === undefined ? null : new WebhookCrm(db, { url: 'http://127.0.0.1:9/hooks/prova-webhook' }, { ora: ms, fetch: o.crm, inSottofondo: () => undefined });
+  const server = creaServer(db, { sito, adesso: () => orologio.adesso, fretta: new Fretta(o.frettaVera === true ? undefined : () => (finto += 1000)), coda, crm });
   await new Promise<void>((ok) => { server.listen(0, '127.0.0.1', ok); });
   const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
   let chiuso = false;
@@ -74,7 +77,7 @@ export async function banco(t: TestContext, inizio = '2026-12-08T12:00:00Z', o: 
   }
   /** Avanza l'orologio finto. */
   const avanti = (millisecondi: number) => { orologio.adesso = orologio.adesso.add({ milliseconds: millisecondi }); };
-  return { db, base, indirizzi, codice, consulente, orologio, cliente, regia, lead, ghl, coda, avanti, chiudiDb, sito };
+  return { db, base, indirizzi, codice, consulente, orologio, cliente, regia, lead, ghl, coda, crm, avanti, chiudiDb, sito };
 }
 
 /** Le risposte dell'esempio calcolato a mano in SPEC.md, domanda per domanda, come le manda il modulo. Dati inventati. */

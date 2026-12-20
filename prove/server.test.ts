@@ -51,8 +51,8 @@ test('C1 il lead risponde una domanda per schermata, vede «Ecco cosa vedo» dop
   assert.match(r, /Ecco cosa vedo Magazzino Da approfondire Fra circa 4\.000 e 12\.000 € della tua merce .* fra 9 e 27 giorni del tuo incasso\..* Clienti nuovi Da guardare subito Oggi i clienti nuovi ti trovano .* Numeri Da approfondire «Più o meno» vuol dire decidere a sensazione/);
   assert.match(r, /Cosa vediamo insieme in call Magazzino Come liberare fra circa 4\.000 e 12\.000 € senza svendere tutto\. Clienti nuovi Da dove possono arrivare clienti nuovi, oltre a chi passa\. Numeri I numeri da guardare ogni mese per sapere quanto ti resta\./);
   assert.equal((pagina.match(/class="av-btn av-btn--primario av-btn--grande prenota-btn" href="\/r\/[^"]+\/prenota"/g) ?? []).length, 2); // in alto e in fondo
-  assert.match(r, /Il quadro c’è già\. Come intervenire, area per area, lo vediamo insieme in 30 minuti\./);
-  assert.match(r, /30 minuti, gratuita\. Guardiamo insieme la tua radiografia\./);
+  assert.match(r, /Il quadro c’è già\. Come intervenire, area per area, lo vediamo insieme in 45 minuti\./);
+  assert.match(r, /45 minuti, gratuita\. Guardiamo insieme la tua radiografia\./);
   // Un solo «Come ho fatto i conti», chiuso, con tutte le formule.
   assert.equal((pagina.match(/<details class="come-conti">/g) ?? []).length, 1);
   for (const formula of [

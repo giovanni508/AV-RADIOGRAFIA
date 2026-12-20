@@ -294,7 +294,7 @@ test('G8 prenotazione: orari dal calendario della call 1 (anche alle :30), appun
   const crea = ghl.richieste.find((r) => r.metodo === 'POST' && r.via === '/calendars/events/appointments');
   assert.deepEqual(crea?.corpo, {
     calendarId: CONFIG_PROVA.calendarioId, locationId: CONFIG_PROVA.locationId, contactId: contatto?.id, appointmentStatus: 'confirmed',
-    title: `Call 1 · Radiografia · Negozio Esempio Ghl · rif ${n.id.slice(0, 8)}`, startTime: '2026-12-09T10:30:00+01:00', endTime: '2026-12-09T11:00:00+01:00',
+    title: `Call 1 · Radiografia · Negozio Esempio Ghl · rif ${n.id.slice(0, 8)}`, startTime: '2026-12-09T10:30:00+01:00', endTime: '2026-12-09T11:15:00+01:00',
   });
   assert.equal(crea?.intestazioni['version'], '2021-04-15');
   const salvata = async () => ({ ...(await riga(b.db, 'select inizio, ghl_evento from prenotazioni')) });

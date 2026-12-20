@@ -8,12 +8,13 @@ import { ClienteGhl } from './ghl.ts';
 import { Coda } from './invii.ts';
 import { urlLocale } from './locale.ts';
 import { creaServer, pulizie } from './server.ts';
+import { WebhookCrm } from './webhook.ts';
 
 export const PORTA = 4791;
 
 /** Solo 127.0.0.1: dalla rete di casa o del negozio non si arriva qui. */
-export function accendi(db: Pool, porta = PORTA, coda: Coda | null = null, sito: Sito = sitoLocale(leggiContenuti())): Server {
-  return creaServer(db, { sito, coda }).listen(porta, '127.0.0.1');
+export function accendi(db: Pool, porta = PORTA, coda: Coda | null = null, sito: Sito = sitoLocale(leggiContenuti()), crm: WebhookCrm | null = null): Server {
+  return creaServer(db, { sito, coda, crm }).listen(porta, '127.0.0.1');
 }
 
 if (import.meta.main) {
@@ -28,18 +29,20 @@ if (import.meta.main) {
   const db = apri(config.databaseUrl);
   await controllaSchema(db);
   const coda = config.ghl === null ? null : new Coda(db, new ClienteGhl(config.ghl), { regia: `http://127.0.0.1:${PORTA}` });
-  const server = accendi(db, PORTA, coda, config.sito);
+  const crm = config.crm === null ? null : new WebhookCrm(db, config.crm);
+  const server = accendi(db, PORTA, coda, config.sito, crm);
   const pulisci = setInterval(() => { pulizie(db, Date.now()).catch((e: unknown) => { console.error(new Date().toISOString(), 'pulizie', e); }); }, 10 * 60_000);
   pulisci.unref();
   server.once('listening', () => {
     coda?.avvia();
-    console.log(`Radiografia è accesa: http://127.0.0.1:${PORTA}/regia (GoHighLevel ${coda ? 'collegato' : 'spento: orari inventati, niente scritture sul CRM'})`);
+    crm?.avvia();
+    console.log(`Radiografia è accesa: http://127.0.0.1:${PORTA}/regia (GoHighLevel ${coda ? 'collegato' : 'spento: orari inventati, niente scritture sul CRM'}; webhook CRM ${crm ? 'acceso' : 'spento'})`);
   });
   for (const segnale of ['SIGINT', 'SIGTERM'] as const) {
     process.once(segnale, () => {
       clearInterval(pulisci);
       server.close(() => {
-        void (coda?.ferma() ?? Promise.resolve()).finally(() => { void db.end(); });
+        void Promise.all([coda?.ferma(), crm?.ferma()]).finally(() => { void db.end(); });
       });
       server.closeAllConnections();
     });

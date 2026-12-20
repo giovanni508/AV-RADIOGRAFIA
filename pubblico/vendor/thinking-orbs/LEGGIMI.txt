@@ -1,0 +1,2 @@
+Thinking Orbs 0.3.1 (commit de85557ca220332586d070d8788c0e1d6e877a0d) by Jakub Antalik, MIT licence: https://github.com/Jakubantalik/thinking-orbs
+Binding canvas per JavaScript semplice + engine, in un solo modulo ES (thinking-orbs.standalone.js). Caricato solo quando serve (import dinamico da radiografia.js).

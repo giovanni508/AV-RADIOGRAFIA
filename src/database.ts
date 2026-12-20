@@ -3,7 +3,7 @@
 import postgres from 'postgres';
 
 /** L'ultima migrazione che questo programma conosce. Una prova controlla che sia l'ultimo file di supabase/migrations. */
-export const VERSIONE_SCHEMA = '20261211170000';
+export const VERSIONE_SCHEMA = '20261220120000';
 
 /** I bigint (millisecondi, conteggi) arrivano come numeri; uno fuori dagli interi sicuri è un errore, mai un valore storpiato. */
 const TIPI = {

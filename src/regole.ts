@@ -210,9 +210,9 @@ export function domandeConsigliate(r: Risposte, c: Conti = calcola(r)): string[]
 
 // ---------- gli orari della call 1 (inventati nel prototipo) ----------
 export const ORA_PRIMA = 10;
-export const ORA_ULTIMA = 17; // l'ultima call parte alle 17 e finisce alle 17:30, dentro la fascia 10-18
+export const ORA_ULTIMA = 17; // l'ultima call parte alle 17 e finisce alle 17:45, dentro la fascia 10-18
 export const GIORNI_AVANTI = 7;
-export const MINUTI_CALL = 30;
+export const MINUTI_CALL = 45;
 
 export function giornoARoma(adesso: Temporal.Instant): Temporal.PlainDate {
   return adesso.toZonedDateTimeISO(ROMA).toPlainDate();

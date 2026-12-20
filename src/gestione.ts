@@ -3,6 +3,7 @@ import { cambiaCodice, creaPersona, spegni } from './accesso.ts';
 import { apri, eDoppione, intero, riga, righe, testo, type Pool } from './database.ts';
 import { urlLocale } from './locale.ts';
 import { riprovaErrori } from './invii.ts';
+import { riprovaErroriCrm } from './webhook.ts';
 import { pulisci } from './regole.ts';
 
 const USO = `Uso:
@@ -20,7 +21,7 @@ async function esegui(db: Pool, [cosa = '', scritto = '']: string[]): Promise<st
       .join('\n') || 'Nessuno ha un codice.';
   }
   if (cosa === 'riprova-invii') {
-    const n = await riprovaErrori(db, Date.now());
+    const n = await riprovaErrori(db, Date.now()) + await riprovaErroriCrm(db, Date.now());
     return n === 0 ? 'Nessun invio in errore.' : `${n === 1 ? '1 invio rimesso' : `${n} invii rimessi`} in coda: partono alla prossima accensione o entro 15 secondi se Radiografia è accesa con GoHighLevel.`;
   }
   if (cosa === 'persona' && nome) return `Codice di ${nome}: ${await creaPersona(db, nome)}`;

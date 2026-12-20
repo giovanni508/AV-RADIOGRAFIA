@@ -18,7 +18,8 @@ let browser: Browser;
 before(async () => {
   // Si usa il Chromium che Playwright ha già sul Mac: non si scarica nulla.
   const trovati = globSync(join(homedir(), 'Library/Caches/ms-playwright/chromium*/chrome-*/**/{Google Chrome for Testing,chrome-headless-shell,Chromium}')).filter((p) => existsSync(p));
-  const eseguibile = trovati.find((p) => p.includes('headless')) ?? trovati[0];
+  // (su un'altra macchina, per esempio Windows: CHROMIUM_PATH = il percorso di un Chrome o Chromium)
+  const eseguibile = process.env['CHROMIUM_PATH'] ?? trovati.find((p) => p.includes('headless')) ?? trovati[0];
   assert.ok(eseguibile, 'Manca il Chromium di Playwright: le pagine non si possono provare');
   browser = await chromium.launch({ executablePath: eseguibile });
 });
@@ -1058,5 +1059,34 @@ test('«Privacy e dati aziendali» è chiuso e si apre con un tocco, anche senza
     await testo.waitFor({ state: 'visible' });
     assert.equal(await p.locator('.firma a[href="/privacy"]').isVisible(), true);
     if (js) await aPosto(p, 'apertura con la privacy aperta');
+  }
+});
+
+test('ringraziamento: «Aggiungi al calendario» scarica il file e la pagina resta viva; biglietto, passi e axe con e senza JavaScript e con «riduci movimento»', async (t) => {
+  const b = await banco(t);
+  const { via } = await b.lead();
+  const c = b.cliente();
+  await rispondi(c, via);
+  await c.chiama(`${via}/prenota`, { orario: '2026-12-09T11:00' });
+  for (const [js, calmo] of [[true, false], [true, true], [false, false]] as const) {
+    const p = await pagina(t, { js, calmo });
+    await p.goto(`${b.base}${via}/prenotata`);
+    await p.getByRole('heading', { level: 1, name: 'Call prenotata' }).waitFor();
+    assert.match(await p.locator('.quando').innerText(), /mer 9 dicembre, 11:00/);
+    assert.equal(await p.locator('.passi-grazie li').count(), 3);
+    assert.equal(await p.getByRole('link', { name: 'La tua radiografia' }).count(), 1);
+    // Con «riduci movimento» i coriandoli non ci sono e nessuna animazione resta accesa.
+    if (calmo) {
+      assert.equal(await p.evaluate(() => Number(getComputedStyle(document.querySelector('.coriandoli i') as Element).opacity)), 0);
+      assert.equal(await p.evaluate(() => document.getAnimations().filter((a) => a.playState === 'running').length), 0);
+    }
+    if (js) {
+      await pronta(p);
+      const [file] = await Promise.all([p.waitForEvent('download'), p.getByRole('link', { name: 'Aggiungi al calendario' }).click()]);
+      assert.equal(file.suggestedFilename(), 'call-abbigliamento-vincente.ics');
+      await p.waitForTimeout(200);
+      assert.equal(await p.evaluate(() => document.documentElement.classList.contains('rx-partita')), false, 'il download non deve fermare la pagina');
+    }
+    if (js) await aPosto(p, `ringraziamento${js ? '' : ' senza JavaScript'}${calmo ? ', riduci movimento' : ''}`);
   }
 });

@@ -19,6 +19,15 @@ const ICONE = {
   puntoDomanda: new Html('<path d="M8.5 8.5a3.6 3.6 0 0 1 7 1.1c0 2.4-3.5 3-3.5 5.4"/><line x1="12" y1="19" x2="12.01" y2="19"/>'),
   bandiera: new Html('<line x1="5" y1="21" x2="5" y2="3.5"/><path d="M5 4h12.5l-2.6 4.5 2.6 4.5H5"/>'),
   stella: new Html('<polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/>'),
+  // restyling (20/12/2026): ringraziamento, apertura, messaggi
+  busta: new Html('<rect x="3" y="5" width="18" height="14" rx="2.5"/><polyline points="3.5 7.5 12 13.5 20.5 7.5"/>'),
+  documento: new Html('<path d="M14 3H7.5A2.5 2.5 0 0 0 5 5.5v13A2.5 2.5 0 0 0 7.5 21h9a2.5 2.5 0 0 0 2.5-2.5V8z"/><polyline points="14 3 14 8 19 8"/><line x1="9" y1="13" x2="15" y2="13"/><line x1="9" y1="17" x2="13" y2="17"/>'),
+  bersaglio: new Html('<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="4.5"/><line x1="12" y1="12" x2="12.01" y2="12"/>'),
+  scarica: new Html('<line x1="12" y1="3" x2="12" y2="15"/><polyline points="7 10.5 12 15.5 17 10.5"/><line x1="5" y1="20.5" x2="19" y2="20.5"/>'),
+  lucchetto: new Html('<rect x="5" y="11" width="14" height="10" rx="2.5"/><path d="M8 11V7.5a4 4 0 0 1 8 0V11"/>'),
+  scintilla: new Html('<path d="M12 3l1.9 5.6L19.5 10.5l-5.6 1.9L12 18l-1.9-5.6L4.5 10.5l5.6-1.9z"/><path d="M19 3v4M17 5h4"/>'),
+  orologio: new Html('<circle cx="12" cy="12" r="9"/><polyline points="12 7 12 12 15.5 14"/>'),
+  matita: new Html('<path d="M4 20l1-4L16.5 4.5a2.1 2.1 0 0 1 3 3L8 19z"/><line x1="14" y1="7" x2="17" y2="10"/>'),
 };
 export type NomeIcona = keyof typeof ICONE;
 export const icona = (nome: NomeIcona) => html`<svg class="av-ico" viewBox="0 0 24 24" aria-hidden="true">${ICONE[nome]}</svg>`;
@@ -51,7 +60,7 @@ export function guscio(titolo: string, corpo: Html, registro: 'negozio' | 'lavor
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
-<meta name="theme-color" content="#013570">
+<meta name="theme-color" content="${registro === 'negozio' ? '#EEF4FF' : '#013570'}">
 <meta name="robots" content="noindex">
 <title>${titolo} · Radiografia</title>
 <link rel="icon" href="/logo/icona-app.svg">

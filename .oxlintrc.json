@@ -1,4 +1,5 @@
 {
+  "ignorePatterns": ["pubblico/vendor/**"],
   "rules": {
     "typescript/no-floating-promises": ["error", { "allowForKnownSafeCalls": [{ "from": "package", "name": ["test"], "package": "node:test" }] }]
   }

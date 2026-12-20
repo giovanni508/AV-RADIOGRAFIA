@@ -129,3 +129,7 @@ Il passaggio: Settings → Billing → Upgrade, poi il cron in `vercel.json` e u
 - **Pausa del piano free**: dopo 7 giorni senza traffico il progetto si ferma e Radiografia risponde 503 «manutenzione»; riattivato dalla dashboard, riparte da sola alla richiesta dopo (l'istanza riprova il collegamento, revisione del 14/12/2026).
 - **Titolare**: dal 19/12/2026 è la RP SRL (dati dal Registro Imprese, documento del 17/12/2026). Se cambia ancora, si cambiano `contenuti/titolare.txt` e i paragrafi 1 e 6 di `contenuti/informativa.md`, poi un rilascio. Se il titolare del piè di pagina e quello dell'informativa non coincidono, Radiografia smette da sola di accettare dati e lo dice.
 - **Registro**: ogni scrittura in produzione nel `Registro Supabase` del vault.
+
+## Scena 3D e orb (20/12/2026)
+- I file di `pubblico/media/` e `pubblico/vendor/` sono statici: li serve Vercel da `pubblico/`, con le intestazioni (e `media-src 'self'`) di `vercel.json`.
+- Per far comparire il loop 3D dietro le aree nell'apertura e nel risultato, su Vercel va la variabile `RADIOGRAFIA_SCENA=si` (la funzione non vede `pubblico/`, quindi non può accorgersi da sola che i file ci sono). Senza la variabile le pagine funzionano uguale, solo senza il video.

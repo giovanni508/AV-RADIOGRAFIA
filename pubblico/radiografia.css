@@ -381,6 +381,314 @@ button.av-scelta.acceso::before{background:var(--av-azione);box-shadow:0 0 0 4px
   .come-conti[open]::details-content{block-size:auto}
 }
 @media (prefers-reduced-motion:reduce){button.av-scelta{transition:none}}
+/* ---------- 10. Restyling (20/12/2026): stesso marchio, più cura ----------
+   Idea: lo schermo diagnostico (la lastra) resta la firma; attorno, la pagina diventa un foglio di sartoria: luce azzurra in alto, schede bianche
+   con ombra morbida, imbastitura (filo tratteggiato) per legare i passi, oro del marchio solo dove c'è una festa (ringraziamento).
+   Movimento: solo transform e opacity, una volta sola, mai in loop (tranne l'attesa di un salvataggio). Tutto sotto «no-preference».
+   Gli HEX stanno solo nei token: qui solo variabili e colori mescolati con color-mix(). */
+.av{
+  --rx-ombra-s:0 1px 2px rgb(1 32 74/.06),0 8px 18px -10px rgb(1 32 74/.28);
+  --rx-ombra-m:0 1px 2px rgb(1 32 74/.06),0 18px 34px -18px rgb(1 32 74/.38);
+  --rx-ombra-az:0 1px 0 rgb(255 255 255/.28) inset,0 12px 24px -10px rgb(2 88 239/.62);
+  --rx-filo:var(--av-blu-200);
+  --rx-velo:color-mix(in srgb,var(--av-blu-100) 55%,var(--av-foglio));
+}
+/* tela: una luce azzurra dall'alto, che sfuma prima della fine dello schermo */
+body[data-registro="negozio"]{background:radial-gradient(ellipse 100% 380px at 50% 0,color-mix(in srgb,var(--av-blu-200) 52%,transparent),transparent 75%) no-repeat,var(--av-sfondo)}
+body[data-registro="negozio"]>.av-app{background:transparent}
+.av-prova{border-bottom-width:1px}
+
+/* testata: «Indietro» tondo sul telefono, il marchio al centro, i suoni a destra */
+@media (max-width:440px){
+  body[data-registro="negozio"] .av-testa-riga .indietro{width:44px;padding:0;justify-content:center;border-radius:50%}
+  .ind-testo{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+  body[data-registro="negozio"] .av-testa-riga .indietro+.marchio-cornice{margin-inline:auto}
+}
+.indietro,.suoni{box-shadow:var(--rx-ombra-s)}
+body[data-registro="negozio"] .av-testa h1{letter-spacing:-.035em;text-wrap:balance}
+
+/* lastra: più profondità, stesso ingombro. Bagliore azzurro in alto, bordo di luce, ombra sulla pagina */
+.lastra{border-radius:24px;box-shadow:inset 0 0 0 1px var(--rx-schermo-filo),inset 0 1px 0 rgb(255 255 255/.1),0 2px 4px rgb(1 32 74/.14),0 22px 36px -22px rgb(1 32 74/.75)}
+.lastra::before{background:radial-gradient(90% 100% at 50% -30%,rgb(47 124 246/.42),transparent 70%),var(--rx-schermo);opacity:.8}
+.area[aria-current]{border-radius:14px}
+.area[data-stato="forza"] .osso,.area[data-stato="approfondire"] .osso,.area[data-stato="subito"] .osso{box-shadow:0 0 14px -2px color-mix(in srgb,var(--c) 70%,transparent)}
+.area[aria-current] .osso,.aree:not(:has([aria-current])) .area[data-priorita="si"] .osso{box-shadow:0 0 0 3px var(--rx-schermo),0 0 20px 6px var(--rx-alone)}
+/* la priorità è la sola cosa dorata dentro la lastra: la bandiera */
+.area-priorita .av-ico{color:var(--av-oro)}
+.avanzamento .fatto{box-shadow:0 0 8px -1px var(--rx-alone)}
+
+/* apertura: tre passi, cuciti */
+.come{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin:0;padding:0;list-style:none}
+body:has(.apertura) .av-testa h1{font-size:clamp(1.75rem,1.2rem + 2.6vw,2.5rem);margin-top:var(--av-2)}
+.apertura .aree{--riga:28px;--osso-a:24px;--osso-l:38px;--ala:6px;--nome:1.0625rem;--colonna:var(--av-3)}
+.apertura{gap:var(--av-3)}
+.come li{display:grid;justify-items:center;align-content:start;gap:4px;padding:8px 4px;border:1.5px dashed var(--rx-filo);border-radius:16px;background:var(--av-foglio);color:var(--av-titolo);font-size:var(--av-t-s);font-weight:700;line-height:1.2;text-align:center;text-wrap:balance}
+.come-n{display:grid;place-items:center;width:24px;height:24px;border-radius:50%;background:var(--av-azione);color:var(--av-su-azione);font-size:var(--av-t-xs);font-weight:800;box-shadow:var(--rx-ombra-az)}
+.apertura{align-content:start}
+.apertura>p{color:var(--av-testo-2)}
+
+/* domande: il «perché» è una nota in un velo azzurro, le risposte pillole alte con un filo d'ombra */
+.perche{padding:8px 12px;border-radius:14px;background:var(--rx-velo);font-size:.9375rem;line-height:1.4}
+body[data-registro="negozio"] .scelte .av-scelta{min-height:58px;box-shadow:var(--rx-ombra-s)}
+body[data-registro="negozio"] .scelte:has(>:nth-child(6)) .av-scelta{min-height:46px}
+body[data-registro="negozio"] .scelte .av-scelta:has(:checked),.scelta[aria-pressed="true"]{box-shadow:0 0 0 3px color-mix(in srgb,var(--av-azione) 16%,transparent),var(--rx-ombra-s)}
+button.av-scelta.acceso{box-shadow:0 0 0 5px color-mix(in srgb,var(--av-azione) 18%,transparent),var(--rx-ombra-s)}
+.numero input{min-height:68px;border-radius:16px;box-shadow:var(--rx-ombra-s);font-size:2.25rem}
+.av-campo :is(input,select,textarea){border-radius:14px}
+.av-campo :is(input,select,textarea):focus-visible{outline-offset:1px}
+.non-so{box-shadow:none}
+
+/* «Ecco cosa vedo»: gli spunti stanno su una scheda, le cifre accese in navy */
+.schermata-spunto h1{font-size:1.75rem;letter-spacing:-.03em}
+.schermata-spunto .spunti{padding:var(--av-5) var(--av-4);border:1px solid var(--av-linea);border-radius:22px;background:var(--av-foglio);box-shadow:var(--rx-ombra-m)}
+.schermata-spunto .spunti>.spunto+.spunto{border-top:2px dashed var(--rx-filo)}
+.schermata-spunto .spunti-vuoto{background:var(--av-foglio)}
+.spunto-area{gap:var(--av-3)}
+.spunto-area>b{font-size:1.1875rem;color:var(--av-titolo)}
+.av-fonte{font-size:var(--av-t-xs)}
+
+/* risultato: un conteggio in una riga, schede per gli spunti, il bottone con la sua luce */
+.riepilogo{display:flex;flex-wrap:wrap;gap:8px;margin:var(--av-3) 0 0;padding:0;list-style:none}
+.riepilogo li{display:inline-flex;align-items:center;gap:8px;padding:8px 12px;border:1px solid var(--av-linea);border-radius:99px;background:var(--av-foglio);box-shadow:var(--rx-ombra-s);color:var(--av-testo);font-size:var(--av-t-s);font-weight:600;line-height:1.2}
+.riepilogo li::before{content:"";width:var(--rx-spia);height:var(--rx-spia);flex:none;border-radius:50%;background:var(--av-testo-2)}
+.riepilogo [data-stato="forza"]::before{background:var(--av-ok)}
+.riepilogo [data-stato="approfondire"]::before{background:var(--av-attesa)}
+.riepilogo [data-stato="subito"]::before{background:var(--av-errore)}
+.riepilogo [data-stato="scoprire"]::before{background:transparent;border:1.5px dashed var(--av-testo-2)}
+.riepilogo .n{font-size:1.0625rem;font-weight:800;color:var(--av-titolo);font-variant-numeric:tabular-nums}
+.prenota .av-btn--primario{box-shadow:var(--rx-ombra-az)}
+.prenota[data-dove="alto"]>p:first-child{color:var(--av-testo-2)}
+.spunti-forti h2,.in-call h2,.e-adesso h2{font-size:1.375rem;letter-spacing:-.03em}
+.spunti-forti .spunti{gap:var(--av-3)}
+.spunti-forti .spunto{padding:var(--av-4);border:1px solid var(--av-linea);border-radius:20px;background:var(--av-foglio);box-shadow:var(--rx-ombra-s);font-size:var(--av-t-l)}
+.spunti-forti .spunto-dove{margin-bottom:var(--av-3);font-size:var(--av-t-m)}
+.spunti-forti .spunto-dove>:first-child{color:var(--av-titolo)}
+.righe-call{border-radius:20px;box-shadow:var(--rx-ombra-s)}
+.righe-call>li{border-top:2px dashed var(--av-linea)}
+.righe-call>li:first-child{border-top:0}
+.prenota[data-dove="basso"]{border:2px dashed var(--rx-filo);box-shadow:none;background:var(--av-foglio)}
+.spunto:target{border-radius:20px;outline-offset:3px}
+.come-conti summary{font-size:var(--av-t-m)}
+
+/* orari e avvisi */
+.ore .av-scelta{min-height:52px;box-shadow:var(--rx-ombra-s)}
+.giorno legend{font-size:var(--av-t-l);letter-spacing:-.01em}
+body[data-registro="negozio"] .av-avviso{align-items:center;border-radius:18px;box-shadow:var(--rx-ombra-s)}
+body[data-registro="negozio"] .av-avviso>.av-ico{width:40px;height:40px;flex:none;margin:0;padding:9px;border-radius:50%;background:var(--av-foglio);box-shadow:var(--rx-ombra-s)}
+body[data-registro="negozio"] .av-avviso>div{font-size:var(--av-t-m)}
+body[data-registro="negozio"] .av-avviso b{font-size:var(--av-t-l);color:var(--av-testo)}
+body[data-registro="negozio"] .av-vuoto{border:2px dashed var(--rx-filo);border-radius:20px;background:var(--av-foglio)}
+
+/* dati */
+.testa-sotto,.av-testa .sotto{font-size:var(--av-t-m);line-height:1.45}
+.av-campo>label{font-size:var(--av-t-m)}
+body[data-registro="negozio"] .av-campo :is(input:not([type="checkbox"],[type="radio"]),select){min-height:56px;box-shadow:var(--rx-ombra-s)}
+body[data-registro="negozio"] .av-scelta input:is([type="checkbox"],[type="radio"]){min-height:0;border:0;background:none;box-shadow:none}
+.av-campo:has(.av-scelta) .av-scelta{align-items:flex-start;padding:var(--av-4);border-radius:18px;box-shadow:var(--rx-ombra-s);line-height:1.4}
+.av-campo:has(.av-scelta) .av-scelta input{margin-top:2px}
+.informativa{border:1px dashed var(--rx-filo);border-radius:14px;padding:0 var(--av-3)}
+
+/* ringraziamento: il biglietto (in alto lo schermo scuro, sotto lo strappo con le cose da sapere), poi cosa succede, cucito con un filo */
+.grazie{gap:var(--av-5);padding-top:var(--av-2);padding-bottom:var(--av-5)}
+.biglietto{display:grid;filter:drop-shadow(0 22px 22px rgb(1 32 74/.28)) drop-shadow(0 2px 3px rgb(1 32 74/.18))}
+.b-alto{position:relative;isolation:isolate;overflow:hidden;display:grid;grid-template-columns:minmax(0,1fr) auto;grid-template-areas:"spunta foglietto" "titolo titolo" "quando quando";align-items:start;gap:var(--av-2) var(--av-3);padding:var(--av-5) var(--av-5) var(--av-6);border-radius:28px 28px 0 0;background-color:var(--rx-schermo);
+  background-image:radial-gradient(110% 90% at 20% -20%,rgb(47 124 246/.5),transparent 65%),linear-gradient(var(--rx-schermo-filo) 1px,transparent 1px),linear-gradient(90deg,var(--rx-schermo-filo) 1px,transparent 1px);background-size:auto,100% 18px,18px 100%;color:var(--rx-schermo-testo);
+  -webkit-mask:radial-gradient(circle 12px at 0 100%,#0000 97%,#000) left bottom/51% 100% no-repeat,radial-gradient(circle 12px at 100% 100%,#0000 97%,#000) right bottom/51% 100% no-repeat;
+  mask:radial-gradient(circle 12px at 0 100%,#0000 97%,#000) left bottom/51% 100% no-repeat,radial-gradient(circle 12px at 100% 100%,#0000 97%,#000) right bottom/51% 100% no-repeat}
+.b-alto::before{content:"";position:absolute;inset:0;z-index:-1;background:linear-gradient(180deg,transparent 40%,var(--rx-schermo))}
+.spunta{grid-area:spunta;width:60px;height:60px;overflow:visible}
+.s-cerchio{fill:var(--rx-forza);stroke:var(--rx-forza);stroke-width:1;stroke-dasharray:1;stroke-dashoffset:0}
+.s-segno{fill:none;stroke:var(--rx-schermo);stroke-width:5;stroke-linecap:round;stroke-linejoin:round;stroke-dasharray:1;stroke-dashoffset:0}
+.biglietto h1{grid-area:titolo;align-self:end;margin-top:var(--av-2);color:var(--rx-schermo-testo);font-size:2.125rem;line-height:1.02;letter-spacing:-.035em}
+.biglietto .quando{grid-area:quando;margin-top:var(--av-1);color:var(--rx-luce);font:800 1.5rem/1.15 var(--av-titoli);letter-spacing:-.02em;font-variant-numeric:tabular-nums;max-width:none}
+.foglietto{grid-area:foglietto;justify-self:end;display:grid;width:84px;overflow:hidden;border-radius:16px;background:var(--av-crema);color:var(--av-blu-950);text-align:center;box-shadow:0 10px 18px -8px rgb(0 0 0/.55);rotate:3deg}
+.foglietto b{padding:4px 0;background:var(--av-oro);color:var(--av-nero);font-size:.75rem;font-weight:800;letter-spacing:.14em}
+.foglietto span{padding:4px 0 8px;font:800 2.5rem/1.1 var(--av-titoli);letter-spacing:-.04em;font-variant-numeric:tabular-nums}
+.dettagli{display:flex;flex-wrap:wrap;gap:8px;margin:0;padding:var(--av-5) var(--av-5) var(--av-4);list-style:none;border-radius:0 0 28px 28px;background:var(--av-foglio);color:var(--av-titolo);
+  -webkit-mask:radial-gradient(circle 12px at 0 0,#0000 97%,#000) left top/51% 100% no-repeat,radial-gradient(circle 12px at 100% 0,#0000 97%,#000) right top/51% 100% no-repeat;
+  mask:radial-gradient(circle 12px at 0 0,#0000 97%,#000) left top/51% 100% no-repeat,radial-gradient(circle 12px at 100% 0,#0000 97%,#000) right top/51% 100% no-repeat;
+  background-image:linear-gradient(90deg,var(--av-blu-200) 50%,transparent 0);background-size:12px 2px;background-repeat:repeat-x;background-position:12px 0}
+.dettagli li{display:inline-flex;align-items:center;gap:8px;padding:8px 12px;border-radius:99px;background:var(--rx-velo);font-size:var(--av-t-s);font-weight:700;font-variant-numeric:tabular-nums;white-space:nowrap}
+.dettagli .av-ico{width:16px;height:16px;color:var(--av-azione)}
+.e-adesso{display:grid;gap:var(--av-4)}
+.passi-grazie{display:grid;gap:var(--av-4);margin:0;padding:0;list-style:none}
+.passi-grazie li{position:relative;display:grid;grid-template-columns:44px minmax(0,1fr);gap:var(--av-3);align-items:start}
+.passi-grazie li:not(:last-child)::after{content:"";position:absolute;left:21px;top:50px;bottom:-14px;border-left:2px dashed var(--rx-filo)}
+.passi-grazie .av-ico{width:44px;height:44px;padding:11px;border-radius:50%;background:var(--av-foglio);color:var(--av-azione);box-shadow:var(--rx-ombra-s),0 0 0 1px var(--av-linea) inset}
+.passi-grazie div{display:grid;gap:var(--av-1);padding-top:var(--av-1)}
+.passi-grazie b{font-size:var(--av-t-l);line-height:1.25;color:var(--av-titolo);text-wrap:balance}
+.passi-grazie span{color:var(--av-testo-2);font-size:var(--av-t-m);line-height:1.4}
+.grazie-azioni{display:grid;gap:var(--av-2);justify-items:stretch}
+.grazie-azioni .av-btn{min-height:52px}
+.grazie-azioni .av-btn--testo{justify-self:center}
+.av-grazie .av-basso--azione .av-btn--primario{min-height:56px;box-shadow:var(--rx-ombra-az)}
+/* coriandoli: sobri, una volta sola, solo oro e azzurro del marchio. Ognuno parte dal segno di spunta */
+.coriandoli{position:absolute;inset:0;z-index:1;pointer-events:none;overflow:hidden}
+.coriandoli i{position:absolute;left:12%;top:20%;width:7px;height:11px;border-radius:2px;background:var(--av-oro);opacity:0}
+.coriandoli i:nth-child(3n+1){background:var(--rx-luce)}
+.coriandoli i:nth-child(3n+2){background:var(--av-crema);width:6px;height:6px;border-radius:50%}
+.coriandoli i:nth-child(1){--x:40px;--y:-34px;--r:200deg}.coriandoli i:nth-child(2){--x:82px;--y:6px;--r:-120deg}.coriandoli i:nth-child(3){--x:128px;--y:-26px;--r:260deg}
+.coriandoli i:nth-child(4){--x:56px;--y:58px;--r:-180deg}.coriandoli i:nth-child(5){--x:170px;--y:14px;--r:140deg}.coriandoli i:nth-child(6){--x:104px;--y:64px;--r:-220deg}
+.coriandoli i:nth-child(7){--x:208px;--y:-20px;--r:300deg}.coriandoli i:nth-child(8){--x:146px;--y:76px;--r:-90deg}.coriandoli i:nth-child(9){--x:250px;--y:28px;--r:180deg}
+.coriandoli i:nth-child(10){--x:20px;--y:44px;--r:-260deg}.coriandoli i:nth-child(11){--x:190px;--y:92px;--r:110deg}.coriandoli i:nth-child(12){--x:70px;--y:96px;--r:-140deg}
+.coriandoli i:nth-child(13){--x:230px;--y:70px;--r:240deg}.coriandoli i:nth-child(14){--x:116px;--y:-40px;--r:-300deg}.coriandoli i:nth-child(15){--x:280px;--y:-6px;--r:160deg}
+.coriandoli i:nth-child(16){--x:156px;--y:112px;--r:-60deg}.coriandoli i:nth-child(17){--x:300px;--y:52px;--r:320deg}.coriandoli i:nth-child(18){--x:34px;--y:84px;--r:-200deg}
+
+/* pagine di messaggio: link che non vale, pagina che non c'è, errore */
+.messaggio{justify-items:center;align-content:start;gap:var(--av-4);padding-top:var(--av-7);text-align:center}
+.messaggio h1{font-size:1.875rem;line-height:1.1;letter-spacing:-.035em}
+.messaggio p{max-width:34ch;color:var(--av-testo-2);font-size:var(--av-t-l)}
+.messaggio .mess-aiuto{font-size:var(--av-t-m)}
+.mess-arte{--osso-l:92px;--osso-a:58px;--ala:14px;--r-osso:18px;--ico:30px;display:grid;place-items:center;width:164px;height:132px;margin-bottom:var(--av-2);border-radius:28px;background-color:var(--rx-schermo);
+  background-image:radial-gradient(100% 100% at 50% -20%,rgb(47 124 246/.4),transparent 70%),linear-gradient(var(--rx-schermo-filo) 1px,transparent 1px),linear-gradient(90deg,var(--rx-schermo-filo) 1px,transparent 1px);background-size:auto,100% 18px,18px 100%;box-shadow:var(--rx-ombra-m)}
+.mess-arte .osso{margin:0;--c:var(--rx-schermo-fioco);background:transparent;border-style:dashed;color:var(--rx-schermo-fioco)}
+.messaggio[data-segno="errore"] .osso{--c:var(--rx-subito);border-style:solid;background:var(--c);color:var(--rx-schermo);box-shadow:0 0 22px 2px color-mix(in srgb,var(--rx-subito) 55%,transparent)}
+.messaggio[data-segno="chiuso"] .osso{--c:var(--rx-luce);border-style:solid;background:var(--rx-schermo-scelto);color:var(--rx-luce);box-shadow:0 0 22px 2px var(--rx-alone)}
+.messaggio[data-segno="domanda"] .osso{box-shadow:0 0 18px 0 color-mix(in srgb,var(--rx-schermo-fioco) 30%,transparent)}
+.mess-arte .osso .av-ico{stroke-width:2.6}
+
+/* thinking orbs: lo spazio davanti alla parola del bottone che salva (sempre riservato, così niente salta) e la targa del passaggio al risultato */
+.orb-spazio{display:inline-grid;place-items:center;flex:none;width:26px;height:26px}
+.orb-spazio canvas{display:block;width:26px;height:26px}
+.attesa-pagina{position:fixed;inset:0;z-index:70;display:grid;align-content:center;justify-items:center;gap:var(--av-4);padding:var(--av-5);background:color-mix(in srgb,var(--av-sfondo) 96%,transparent);color:var(--av-titolo);font-size:var(--av-t-l);font-weight:700;text-align:center;animation:rx-vela 180ms var(--av-esce) both}
+.attesa-targa{display:grid;place-items:center;width:116px;height:116px;border-radius:32px;background-color:var(--rx-schermo);
+  background-image:radial-gradient(100% 100% at 50% -20%,rgb(47 124 246/.45),transparent 70%),linear-gradient(var(--rx-schermo-filo) 1px,transparent 1px),linear-gradient(90deg,var(--rx-schermo-filo) 1px,transparent 1px);background-size:auto,100% 18px,18px 100%;
+  box-shadow:var(--rx-ombra-m);color:var(--rx-luce)}
+.attesa-targa canvas{display:block;width:72px;height:72px}
+/* la scena 3D: il loop di Blender (la colonna delle 5 vertebre, 540×720, sfondo identico alla lastra) a destra, dietro le aree. Solo apertura e risultato.
+   Non prende spazio: sta dentro la lastra, in posizione assoluta. Il video si fonde con `screen` (il suo nero è il nero della lastra: niente bordi) e sfuma a sinistra
+   (la maschera, non un velo: la griglia resta). Finché non gira (o non gira mai: riduci movimento, risparmio dati, senza JavaScript, iPhone a basso consumo)
+   c'è il poster, identico al primo fotogramma, senza buchi. Se i file mancano il server non scrive nemmeno il markup */
+.scena{position:absolute;inset:0 0 0 auto;z-index:-1;width:min(31cqw,calc(100cqw + 20px - var(--testo-fine,248px)));overflow:hidden;pointer-events:none}
+.scena video{display:block;width:100%;height:100%;object-fit:cover;object-position:50% 50%;mix-blend-mode:screen;-webkit-mask-image:linear-gradient(90deg,transparent 0,#000 24%),linear-gradient(180deg,transparent 0,#000 14%,#000 86%,transparent 100%);-webkit-mask-composite:source-in;mask-image:linear-gradient(90deg,transparent 0,#000 24%),linear-gradient(180deg,transparent 0,#000 14%,#000 86%,transparent 100%);mask-composite:intersect}
+.lastra:has(>.scena)::before{opacity:.8}
+/* la lastra è un contenitore: la scena misura lo spazio che il testo lascia (cqw è la larghezza senza il padding: 16 + 16 − 12 di respiro = 20 px), e sparisce se non ce n'è (sotto 84 px il capo non si legge) */
+.lastra{container-type:inline-size}
+.apertura{--testo-fine:244px}
+.risultato{--testo-fine:252px}
+@container (max-width:299px){.scena{display:none}}
+/* con le aree già accese (apertura di una radiografia iniziata) le parole di stato stanno a destra e il capo 3D non c'è: niente testo sotto il video, mai */
+.lastra[data-lettura="vista"] .scena{display:none}
+.lastra[data-lettura="vista"]:has(>.scena) .aree-nota{max-width:none}
+.lastra:has(>.scena) .aree-nota{max-width:var(--testo-fine,244px)}
+.risultato .scena{width:min(37cqw,calc(100cqw + 20px - var(--testo-fine,252px)))}
+.risultato .scena video{object-fit:contain;object-position:50% 42%}
+@keyframes rx-vela{from{opacity:0}}
+@media (prefers-reduced-motion:reduce){.attesa-pagina{animation:none}}
+
+/* attesa di un salvataggio: una luce che passa sul bottone (l'unico movimento che si ripete, e solo mentre si aspetta) */
+.av-btn,button.av-scelta{position:relative}
+.av-btn[aria-busy="true"],button.av-scelta[aria-busy="true"]{overflow:hidden}
+
+/* Regia: stessa lingua, meno chiasso. Schede con ombra, tabella con righe più ariose */
+.av-lavoro .av-foglio{box-shadow:var(--rx-ombra-s)}
+.av-lavoro .area-scheda{padding-top:var(--av-4)}
+.av-lavoro .righe-call{box-shadow:none}
+.av-lavoro .righe-call>li{border-top:0}
+.av-tabella tbody tr{transition:background-color var(--av-svelto)}
+
+@media (prefers-reduced-motion:no-preference){
+  /* le risposte entrano in fila, poi la pagina è ferma (la prima scheda della domanda entra già da destra) */
+  body[data-registro="negozio"] .schermata-domanda .scelte>*{animation:rx-sale 300ms var(--av-esce) backwards}
+  body[data-registro="negozio"] .schermata-domanda .scelte>:nth-child(2){animation-delay:30ms}.schermata-domanda .scelte>:nth-child(3){animation-delay:60ms}
+  body[data-registro="negozio"] .schermata-domanda .scelte>:nth-child(4){animation-delay:90ms}.schermata-domanda .scelte>:nth-child(5){animation-delay:120ms}
+  body[data-registro="negozio"] .schermata-domanda .scelte>:nth-child(6){animation-delay:150ms}.schermata-domanda .scelte>:nth-child(n+7){animation-delay:180ms}
+  /* il tocco su una risposta: la spia scatta */
+  button.av-scelta.acceso::before{animation:rx-scatta 260ms var(--av-esce) backwards}
+  /* ecco cosa vedo: la scheda sale dopo la scansione */
+  .schermata-spunto .spunti{animation:rx-sale 360ms var(--av-esce) 160ms backwards}
+  /* risultato: il conteggio compare dopo che le vertebre si sono accese. Il «Prenota la call» in alto non si anima: è subito toccabile */
+  .riepilogo li{animation:rx-pop 320ms var(--av-esce) backwards}
+  .riepilogo li:nth-child(1){animation-delay:420ms}.riepilogo li:nth-child(2){animation-delay:500ms}.riepilogo li:nth-child(3){animation-delay:580ms}.riepilogo li:nth-child(4){animation-delay:660ms}
+  /* attesa: la luce che passa */
+  .av-btn[aria-busy="true"]::after,button.av-scelta[aria-busy="true"]::after{content:"";position:absolute;inset:0;background:linear-gradient(100deg,transparent 30%,rgb(255 255 255/.7) 50%,transparent 70%);animation:rx-luce 1100ms linear infinite}
+  /* ringraziamento: la spunta si disegna, i coriandoli partono una volta, il biglietto sale */
+  .biglietto{animation:rx-sale 420ms var(--av-esce) backwards}
+  .s-cerchio{animation:rx-disegna 420ms var(--av-esce) 120ms backwards}
+  .s-segno{animation:rx-disegna 380ms var(--av-esce) 480ms backwards}
+  .spunta{animation:rx-scatta 420ms var(--av-esce) 820ms backwards}
+  .foglietto{animation:rx-foglietto 420ms var(--av-esce) 300ms backwards}
+  .coriandoli i{animation:rx-coriandolo 1500ms var(--av-esce) 760ms backwards}
+  .passi-grazie li{animation:rx-sale 380ms var(--av-esce) backwards}
+  .passi-grazie li:nth-child(1){animation-delay:520ms}.passi-grazie li:nth-child(2){animation-delay:620ms}.passi-grazie li:nth-child(3){animation-delay:720ms}
+  .messaggio .mess-arte{animation:rx-pop 420ms var(--av-esce) backwards}
+  .messaggio>:not(.mess-arte){animation:rx-sale 380ms var(--av-esce) 120ms backwards}
+}
+@keyframes rx-sale{from{opacity:0;translate:0 10px}}
+@keyframes rx-pop{from{opacity:0;scale:.86}}
+@keyframes rx-scatta{40%{scale:1.35}}
+@keyframes rx-disegna{from{stroke-dashoffset:1}}
+@keyframes rx-foglietto{from{opacity:0;translate:0 -14px;rotate:-8deg}}
+@keyframes rx-coriandolo{0%{opacity:0;translate:0 0;scale:.4}12%{opacity:1}100%{opacity:0;translate:var(--x) var(--y);rotate:var(--r);scale:1}}
+@keyframes rx-luce{from{translate:-100% 0}to{translate:100% 0}}
+
+/* niente parole sole in fondo a una riga: i testi che non sono <p> (spunti, righe in call, passi) vanno a capo come i paragrafi */
+.spunto,.spunto-testo,.righe-call>li,.passi-grazie span,.dettagli li{text-wrap:pretty}
+
+/* ---------- 11. Altezze corte e testo più stretto (20/12/2026, rifinitura) ----------
+   Il vincolo duro è 390×844. Sotto, ogni schermata di domanda e di «Ecco cosa vedo» deve stare senza scorrere almeno a 360×740 e 375×667:
+   si stringono padding e gap sulla scala (4/8/12/16), le risposte restano ≥ 44 px, e sotto i 700 px la mappa in testata diventa una riga di
+   5 vertebre (l'icona dice lo stato, la parola resta per la voce, il nome dell'area di adesso sta nella riga di lettura). */
+/* nel risultato il testo delle aree prende meno larghezza, così il capo 3D a destra non lo tocca mai */
+.risultato .aree{--osso-l:44px;--ala:7px;--r-osso:8px;--nome:1.0625rem;--stato:.9375rem}
+.av-lavoro .aree{--osso-l:52px;--ala:8px;--r-osso:10px;--nome:var(--av-t-l);--stato:var(--av-t-m)}
+
+@media (max-height:830px){
+  body[data-registro="negozio"] .av-testa{padding-top:0}
+  body[data-registro="negozio"] .av-testa-riga{min-height:48px}
+  body[data-registro="negozio"] .av-testa .lastra{gap:var(--av-1);padding-block:var(--av-2)}
+  body[data-registro="negozio"] .av-testa .aree{--riga:22px;--osso-a:18px;--passo:2px;--nome:.9375rem}
+  body[data-registro="negozio"] .av-testa .avanzamento{padding-bottom:var(--av-1)}
+  body[data-registro="negozio"] .schermata-domanda{padding-top:var(--av-1)}
+  body[data-registro="negozio"] :is(.schermata-domanda,.schermata-spunto).av-corpo{padding-top:var(--av-2);padding-bottom:var(--av-2)}
+  .domande{gap:var(--av-2)}
+  .domanda{gap:var(--av-1)}
+  .domanda .d{font-size:1.375rem;line-height:1.1}
+  .perche{padding:var(--av-1) var(--av-3);font-size:.875rem;line-height:1.35}
+  .domanda>.av-aiuto{font-size:var(--av-t-xs)}
+  .scelte{gap:var(--av-2)}
+  body[data-registro="negozio"] .scelte .av-scelta{min-height:52px;padding-block:var(--av-1)}
+  body[data-registro="negozio"] .scelte:has(>:nth-child(6)){gap:var(--av-1)}
+  body[data-registro="negozio"] .scelte:has(>:nth-child(6)) .av-scelta{min-height:46px}
+  .numero input{min-height:56px;font-size:1.75rem}
+  body[data-registro="negozio"] .av-basso--azione{padding-top:var(--av-1);padding-bottom:calc(var(--av-2) + env(safe-area-inset-bottom,0px))}
+  .av-basso--azione .av-btn{min-height:48px}
+  .schermata-spunto{gap:var(--av-2)}
+  .schermata-spunto h1{font-size:1.5rem}
+  .schermata-spunto .spunti{padding:var(--av-4)}
+  .spunto-area{gap:var(--av-2)}
+  .apertura{gap:var(--av-2)}
+  body:has(.apertura) .av-testa h1{font-size:clamp(1.5rem,1.1rem + 2vw,2rem);margin-top:var(--av-1)}
+  .apertura .aree{--riga:26px;--osso-a:22px}
+  .apertura>p{font-size:.9375rem;line-height:1.4}
+  .come li{padding:var(--av-1)}
+  .come-n{width:20px;height:20px}
+}
+@media (max-height:780px){
+  .av-testa .avanzamento{display:none}
+  body[data-registro="negozio"] .scelte:has(>:nth-child(6)) .av-scelta{min-height:44px}
+  body[data-registro="negozio"] .av-testa h1.nome-lungo{font-size:var(--av-t-l);line-height:1.15}
+}
+@media (max-height:700px){
+  body[data-registro="negozio"] .av-testa h1.nome-lungo{font-size:1.125rem}
+  .apertura{gap:var(--av-1)}
+  .apertura .aree{--riga:24px;--osso-a:20px}
+  .apertura .lastra{padding-block:var(--av-2)}
+  body[data-registro="negozio"] .av-testa .lastra{padding-inline:var(--av-3)}
+  .come{display:none}
+  .apertura>p{font-size:.875rem;line-height:1.3}
+  /* la mappa in testata: cinque vertebre in fila, senza i nomi (restano per la voce); l'area di adesso è nominata nella riga di lettura */
+  .av-testa .aree{grid-auto-flow:column;grid-template-columns:repeat(5,minmax(0,1fr));gap:var(--av-1)}
+  .av-testa .area{grid-template-columns:minmax(0,1fr);justify-items:center;min-height:0;padding:var(--av-1) 0}
+  .av-testa .area::after{display:none}
+  .av-testa .osso{margin:0}
+  .av-testa .area-testi{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+  .av-testa .area[aria-current]{box-shadow:none}
+  body[data-registro="negozio"] .av-testa .scelte{}
+  body[data-registro="negozio"] .scelte .av-scelta{min-height:48px}
+  body[data-registro="negozio"] .scelte:has(>:nth-child(6)) .av-scelta{min-height:44px}
+  .perche{padding:var(--av-1) var(--av-2)}
+}
 /* più contrasto o meno trasparenza: niente griglia né bagliore */
 @media (prefers-contrast:more){.lastra{background-image:none}.area .osso{box-shadow:none!important}.lastra::after{display:none}}
 @media (prefers-reduced-transparency:reduce){.lastra{background-image:none}}

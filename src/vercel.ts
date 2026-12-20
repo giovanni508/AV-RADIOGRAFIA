@@ -8,6 +8,7 @@ import { apri, controllaSchema } from './database.ts';
 import { ClienteGhl } from './ghl.ts';
 import { Coda } from './invii.ts';
 import { gestore } from './server.ts';
+import { WebhookCrm } from './webhook.ts';
 
 /**
  * Il contesto della richiesta che Vercel mette a disposizione della funzione: `waitUntil` tiene viva l'istanza finché un lavoro
@@ -33,6 +34,9 @@ const coda = config.ghl === null ? null : new Coda(db, new ClienteGhl(config.ghl
   inSottofondo: (lavoro) => { waitUntil(lavoro()); },
   regia: null, // online la Regia non c'è: la nota in GoHighLevel non ha il link alla scheda
 });
+const crm = config.crm === null ? null : new WebhookCrm(db, config.crm, {
+  inSottofondo: (lavoro) => { waitUntil(lavoro()); },
+});
 if (config.sito.contenuti.problemi.length > 0 && config.sito.ambiente !== 'locale') {
   console.error(`Radiografia NON accetta dati personali finché non si sistema: ${config.sito.contenuti.problemi.join('; ')}.`);
 }
@@ -49,7 +53,7 @@ function pronto(): Promise<void> {
   });
   return schema;
 }
-const gestisci = gestore(db, { sito: config.sito, coda });
+const gestisci = gestore(db, { sito: config.sito, coda, crm });
 
 export default async function radiografia(req: IncomingMessage, res: ServerResponse): Promise<void> {
   try {
@@ -60,7 +64,7 @@ export default async function radiografia(req: IncomingMessage, res: ServerRespo
   }
   res.once('finish', () => {
     // Su Hobby il cron gira una volta al giorno: ogni modulo inviato dà anche un giro alla coda (gli invii da ritentare partono qui).
-    if (req.method === 'POST') coda?.sveglia();
+    if (req.method === 'POST') { coda?.sveglia(); crm?.sveglia(); }
     // Le connessioni ferme si chiudono dopo INATTIVA_S secondi: si tiene viva l'istanza quel tanto, così non restano appese al pooler
     // mentre l'istanza dorme (è quello che fa attachDatabasePool di @vercel/functions per i pool di pg).
     waitUntil(new Promise((ok) => { setTimeout(ok, INATTIVA_S * 1000 + 200); }));

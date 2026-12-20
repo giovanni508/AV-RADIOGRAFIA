@@ -145,6 +145,63 @@ if (LEAD) {
   });
 }
 
+// ---------- Thinking orbs (20/12/2026): i pallini animati dell'attesa ----------
+// Solo dove sta succedendo qualcosa e ci mette un momento: il bottone che salva (Avanti, Prenota la call…) e il passaggio verso «La tua radiografia».
+// Il pacchetto (pubblico/vendor/thinking-orbs, MIT, 8 kB compressi) si scarica alla prima occasione e non prima; un'attesa sotto i 300 ms non mostra niente,
+// e un'orb comparsa resta almeno mezzo secondo (niente lampi). Con «riduci movimento» l'orb è ferma (lo fa il pacchetto) e le parole restano.
+// Senza JavaScript, o se il pacchetto non arriva, il percorso è identico: bottone «Salvo…» senza pallini.
+const PACCHETTO_ORB = '/vendor/thinking-orbs/thinking-orbs.standalone.js';
+let pacchetto = null;
+const orbs = () => { pacchetto ??= import(PACCHETTO_ORB).catch(() => null); return pacchetto; };
+addEventListener('pointerdown', () => { if (LEAD) void orbs(); }, { once: true, passive: true }); // scaldato al primo tocco: all'attesa è già qui
+/** Monta un'orb in `dove` se l'attesa dura più di `ritardo` ms. Torna `ferma()`: sicura da chiamare sempre, anche due volte. */
+function orbAttesa(dove, opzioni, ritardo = 300) {
+  let orb = null;
+  let finita = false;
+  let dalle = 0;
+  const t = setTimeout(async () => {
+    const p = await orbs();
+    if (finita || !p) return;
+    orb = p.mountOrb(dove, { ink: 'currentColor', label: false, ...opzioni });
+    dalle = Date.now();
+  }, ritardo);
+  return () => {
+    if (finita) return;
+    finita = true;
+    clearTimeout(t);
+    if (orb) {
+      const o = orb;
+      orb = null;
+      setTimeout(() => { o.destroy(); }, Math.max(0, 500 - (Date.now() - dalle)));
+    }
+  };
+}
+let fermaBottone = null;
+/** Il bottone che salva: uno spazio fisso davanti alla parola (niente salti) e, se tarda, l'orb «working» al suo posto. */
+function orbSulBottone(b) {
+  const spazio = document.createElement('span');
+  spazio.className = 'orb-spazio';
+  spazio.setAttribute('aria-hidden', 'true');
+  b.prepend(spazio);
+  fermaBottone?.();
+  fermaBottone = orbAttesa(spazio, { state: 'working', size: 20, box: 26 });
+}
+/** Il passaggio verso il risultato: la targa scura con l'orb «solving» e le parole, sopra la pagina. Dura al più un secondo e solo con le parole. */
+function targaRisultato() {
+  const velo = document.createElement('div');
+  velo.className = 'attesa-pagina';
+  velo.setAttribute('role', 'status');
+  const targa = document.createElement('div');
+  targa.className = 'attesa-targa';
+  targa.setAttribute('aria-hidden', 'true');
+  const parole = document.createElement('p');
+  parole.textContent = 'Metto insieme la tua radiografia…';
+  velo.append(targa, parole);
+  document.body.append(velo);
+  const ferma = orbAttesa(targa, { state: 'solving', size: 64, box: 72, ink: 'currentColor' }, 0);
+  return () => { ferma(); velo.remove(); };
+}
+
 // ---------- Doppio tocco (collaudo del 10/12/2026, due giri) ----------
 // Due tocchi veloci salvavano anche la domanda dopo: la pagina nuova arriva in pochi millisecondi con un'altra risposta, una casella,
 // «Avanti» o «Continua» nello stesso punto dello schermo. Il modello:
@@ -203,7 +260,8 @@ document.addEventListener('click', (e) => {
   try { sessionStorage.setItem(CHIAVE_TOCCO, String(Date.now())); } catch { /* niente memoria: resta la finestra dall'arrivo */ }
   // Un link che cambia pagina (non un'ancora nella stessa pagina, come le vertebre del risultato): da qui la pagina resta ferma.
   const a = e.target instanceof Element ? e.target.closest('a[href]') : null;
-  if (a && !(a.pathname === location.pathname && a.hash !== '') && !e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey) parti();
+  // (un link che scarica un file, come «Aggiungi al calendario», non cambia pagina: la pagina non si ferma)
+  if (a && !a.hasAttribute('download') && !a.href.startsWith('mailto:') && !(a.pathname === location.pathname && a.hash !== '') && !e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey) parti();
 }, true);
 
 // Tocco su una risposta: la pillola si accende e la vertebra dell'area pulsa una volta, poi il modulo parte (al massimo 140 ms dopo).
@@ -225,6 +283,7 @@ document.addEventListener('submit', (e) => {
   parti();
   b.classList.add('acceso');
   suonaSubito('clic');
+  navigator.vibrate?.(12); // dove c'è (Android): un colpetto, come un tasto vero
   document.querySelector('.area[aria-current] .osso')?.animate(
     [{ transform: 'scale(1)' }, { transform: 'scale(1.22)' }, { transform: 'scale(1)' }],
     { duration: 140, easing: 'ease-out' },
@@ -246,6 +305,77 @@ function riempiBarre() {
 }
 riempiBarre();
 
+// Nel risultato le cifre degli spunti si accendono contando, una volta, quando arrivano sullo schermo (restauro 20/12/2026).
+// Il testo vero è quello del server e resta nella pagina tutto il tempo: qui si scrive solo un numero che sale, e alla fine si rimette il testo
+// com'era. Niente conti: nessun valore nasce qui. Una cifra spezzata su due righe non si anima (cambierebbe l'a capo mentre si legge).
+const gruppi = (n) => String(n).replace(/\B(?=(\d{3})+(?!\d))/g, '.');
+let osservatore = null;
+function contaLeCifre() {
+  osservatore?.disconnect();
+  osservatore = null;
+  if (quiete.matches || !LEAD || !document.querySelector('.risultato') || !('IntersectionObserver' in window)) return;
+  osservatore = new IntersectionObserver((voci) => {
+    for (const v of voci) {
+      if (!v.isIntersecting) continue;
+      osservatore?.unobserve(v.target);
+      anima(v.target);
+    }
+  }, { threshold: 0.9 });
+  for (const el of document.querySelectorAll('.risultato .cifra')) osservatore.observe(el);
+}
+function anima(el) {
+  const finale = el.textContent ?? '';
+  const numeri = [...finale.matchAll(/\d[\d.]*/g)].map((m) => ({ da: m.index, testo: m[0], valore: Number(m[0].replaceAll('.', '')) }));
+  if (numeri.length === 0 || el.getClientRects().length !== 1) return;
+  const larghezza = el.getBoundingClientRect().width;
+  el.style.display = 'inline-block'; // la larghezza finale è già riservata: il testo intorno non si muove
+  el.style.minWidth = `${larghezza}px`;
+  const parte = performance.now() + 120;
+  const passo = (t) => {
+    const k = Math.min(1, Math.max(0, (t - parte) / 800));
+    const e = 1 - (1 - k) ** 3;
+    let testo = '';
+    let da = 0;
+    for (const n of numeri) {
+      testo += finale.slice(da, n.da) + gruppi(Math.round(n.valore * e));
+      da = n.da + n.testo.length;
+    }
+    el.textContent = testo + finale.slice(da);
+    if (k < 1) requestAnimationFrame(passo);
+    else {
+      el.textContent = finale;
+      el.style.display = '';
+      el.style.minWidth = '';
+    }
+  };
+  requestAnimationFrame(passo);
+}
+contaLeCifre();
+
+// ---------- La scena 3D dietro le aree (loop di Blender in /media, 20/12/2026) ----------
+// Il markup lo scrive il server solo nell'apertura e nel risultato, e solo se i file ci sono. Qui: il video parte quando la lastra è sullo schermo,
+// si ferma quando ne esce o quando la scheda è nascosta (batteria). Con «riduci movimento», «risparmio dati» o rete 2G resta il poster.
+let osservatoreScena = null;
+function scene() {
+  osservatoreScena?.disconnect();
+  osservatoreScena = null;
+  const video = [...document.querySelectorAll('.scena video')];
+  const rete = navigator.connection;
+  if (video.length === 0 || quiete.matches || rete?.saveData || /(^|-)2g$/.test(rete?.effectiveType ?? '') || !('IntersectionObserver' in window)) return;
+  osservatoreScena = new IntersectionObserver((voci) => {
+    for (const v of voci) {
+      if (v.isIntersecting && !document.hidden) v.target.play().catch(() => null);
+      else v.target.pause();
+    }
+  }, { threshold: 0.25 });
+  for (const v of video) osservatoreScena.observe(v);
+}
+scene();
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) for (const v of document.querySelectorAll('.scena video')) v.pause();
+  else scene();
+});
+
 let sblocca = null;
 document.addEventListener('submit', (e) => {
   if (e.defaultPrevented) return;
@@ -266,10 +396,14 @@ document.addEventListener('submit', (e) => {
   const figli = b ? [...b.childNodes] : [];
   // Mentre salva: il bottone premuto (o la risposta toccata) è «occupato», anche per chi usa la voce.
   if (b?.dataset.attesa || b?.classList.contains('scelta')) b.setAttribute('aria-busy', 'true');
-  if (b?.dataset.attesa) b.textContent = b.dataset.attesa;
+  if (b?.dataset.attesa) {
+    b.textContent = b.dataset.attesa;
+    orbSulBottone(b);
+  }
   const mia = () => {
     if (sblocca !== mia) return; // la schermata è già cambiata: questo bottone non c'è più
     sblocca = null;
+    fermaBottone?.();
     b?.removeAttribute('aria-busy');
     if (b?.dataset.attesa) b.replaceChildren(...figli);
   };
@@ -300,14 +434,22 @@ let qui = location.pathname + location.search;
 const delLead = (u) => u.origin === location.origin && u.pathname.startsWith('/r/');
 async function cambiaSchermata(dove, opzioni, normale) {
   const mio = ++giro;
+  // Verso «La tua radiografia» (o dai dati, che portano lì): la targa con l'orb e le parole, almeno 0,7 s e al più il tempo della risposta.
+  // Con «riduci movimento» o «risparmio dati» niente targa e nessuna attesa in più: la schermata arriva appena è pronta.
+  const targa = !quiete.matches && !navigator.connection?.saveData && (dove.pathname.endsWith('/risultato') || (opzioni.method === 'POST' && dove.pathname.endsWith('/dati')))
+    ? targaRisultato() : null;
+  const dalle = Date.now();
   let r, testo;
   try {
     r = await fetch(dove, { ...opzioni, credentials: 'same-origin', cache: 'no-store' });
     testo = await r.text();
+    if (targa) await new Promise((ok) => { setTimeout(ok, Math.max(0, 700 - (Date.now() - dalle))); });
   } catch {
+    targa?.();
     if (mio === giro) normale();
     return;
   }
+  targa?.();
   if (mio !== giro) return; // intanto è partita un'altra richiesta: vale l'ultima
   const arrivo = new URL(r.url);
   const nuova = (r.headers.get('content-type') ?? '').includes('text/html') ? new DOMParser().parseFromString(testo, 'text/html') : null;
@@ -321,6 +463,7 @@ async function cambiaSchermata(dove, opzioni, normale) {
   scrollTo({ top: 0, behavior: 'instant' });
   accesa = null;
   sblocca = null;
+  fermaBottone?.();
   riparti();
   apriFinestra();
   // Il fuoco: sul campo da correggere se c'è, altrimenti sul titolo, così chi usa la voce sente dov'è arrivato.
@@ -328,6 +471,8 @@ async function cambiaSchermata(dove, opzioni, normale) {
   titolo?.setAttribute('tabindex', '-1');
   (document.querySelector('[autofocus]') ?? titolo)?.focus({ preventScroll: true });
   riempiBarre();
+  contaLeCifre();
+  scene();
   suoniDellaSchermata();
 }
 document.addEventListener('click', (e) => {

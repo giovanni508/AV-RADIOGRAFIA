@@ -4,6 +4,7 @@ import { createServer, type IncomingMessage, type RequestListener, type Server, 
 import { extname } from 'node:path';
 import { chiE, DURATA_MS, entra, esci, type Persona } from './accesso.ts';
 import { campiNascosti, daCampiNascosti, leggiAttribuzione, provenienzaDa, salvaAttribuzione, segnaPasso } from './attribuzione.ts';
+import { eventoIcs } from './calendario.ts';
 import { datiPersonaliAccettati, type Sito } from './config.ts';
 import { esegui, riga, testo, type Db, type Pool } from './database.ts';
 import {
@@ -11,6 +12,7 @@ import {
 } from './domande.ts';
 import type { Html } from './html.ts';
 import { tuttiGliInvii, inviiDi, type Coda } from './invii.ts';
+import { accodaCrm, haContatto, type EventoCrm, type WebhookCrm } from './webhook.ts';
 import {
   paginaApertura, paginaChiusa, paginaDati, paginaDomanda, paginaEcco, paginaErroreLead, paginaNonValido, paginaPrenota, paginaPrenotata, paginaPrivacy,
   paginaRisultato, type MessaggioPrenota,
@@ -27,7 +29,7 @@ const COOKIE = 'rg_sessione';
 const MASSIMO_BYTE = 10_000;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const INTESTAZIONI = {
-  'Content-Security-Policy': "default-src 'none'; style-src 'self'; script-src 'self'; img-src 'self'; font-src 'self'; connect-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'",
+  'Content-Security-Policy': "default-src 'none'; style-src 'self'; script-src 'self'; img-src 'self'; media-src 'self'; font-src 'self'; connect-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'",
   'X-Content-Type-Options': 'nosniff',
   'Referrer-Policy': 'no-referrer', // l'indirizzo del lead contiene il suo gettone
   'Permissions-Policy': 'geolocation=(), camera=(), microphone=()',
@@ -186,7 +188,7 @@ function ipDi(req: IncomingMessage, sito: Sito): string | null {
 
 // I file pubblici, solo sul Mac: si leggono tutti alla prima richiesta e dall'indirizzo non si arriva mai al disco.
 // Online li serve la rete di Vercel, con le intestazioni di vercel.json.
-const TIPI: Record<string, string> = { '.css': 'text/css; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.svg': 'image/svg+xml', '.woff2': 'font/woff2' };
+const TIPI: Record<string, string> = { '.css': 'text/css; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.svg': 'image/svg+xml', '.woff2': 'font/woff2', '.webp': 'image/webp', '.mp4': 'video/mp4', '.webm': 'video/webm', '.txt': 'text/plain; charset=utf-8' };
 let fissi: Map<string, { tipo: string; corpo: Buffer }> | null = null;
 function fisso(via: string): { tipo: string; corpo: Buffer } | undefined {
   if (fissi === null) {
@@ -205,6 +207,8 @@ export interface OpzioniServer {
   fretta?: Fretta;
   /** GoHighLevel acceso (10/12/2026). Senza, orari inventati, nessuna scrittura sul CRM, nessun webhook. */
   coda?: Coda | null;
+  /** Il webhook verso il CRM (CRM_WEBHOOK_URL). Senza, nessun dato parte verso il CRM. */
+  crm?: WebhookCrm | null;
 }
 
 interface Ambiente {
@@ -214,12 +218,13 @@ interface Ambiente {
   messaggi: UnaVolta;
   fretta: Fretta;
   coda: Coda | null;
+  crm: WebhookCrm | null;
 }
 
 /** Il gestore delle richieste, uguale sul Mac (dentro un http.Server) e su Vercel (funzione Node). */
 export function gestore(db: Pool, o: OpzioniServer): RequestListener {
   const a: Ambiente = {
-    db, sito: o.sito, orologio: o.adesso ?? (() => Temporal.Now.instant()), messaggi: new UnaVolta(db), fretta: o.fretta ?? new Fretta(), coda: o.coda ?? null,
+    db, sito: o.sito, orologio: o.adesso ?? (() => Temporal.Now.instant()), messaggi: new UnaVolta(db), fretta: o.fretta ?? new Fretta(), coda: o.coda ?? null, crm: o.crm ?? null,
   };
   impostaAspetto({ prova: o.sito.prova, titolare: o.sito.contenuti.titolare, informativa: o.sito.contenuti.informativa, consenso: o.sito.contenuti.consenso });
   return (req, res) => {
@@ -303,7 +308,7 @@ function prossima(g: Radiografia): NomeDomanda | 'dati' | 'risultato' {
   return prossimaDomanda(g.risposte) ?? (finita(g) ? 'risultato' : 'dati');
 }
 
-const FISSE = new Set(['', 'inizio', 'dati', 'risultato', 'prenota', 'prenotata']);
+const FISSE = new Set(['', 'inizio', 'dati', 'risultato', 'prenota', 'prenotata', 'call.ics']);
 /** I robot che scaricano l'anteprima di un link mandato in chat o pubblicato (nome nell'intestazione User-Agent). */
 export const ANTEPRIMA = /WhatsApp|facebookexternalhit|Facebot|meta-externalagent|TelegramBot|Twitterbot|Slackbot|LinkedInBot|Discordbot|SkypeUriPreview|Applebot|Googlebot|bingbot|Pinterest|redditbot|Iframely|Embedly|vkShare|Viber|Snapchat/i;
 
@@ -444,10 +449,23 @@ async function lead(
     return va(`${base}/risultato`);
   }
 
+  // «Aggiungi al calendario» (pagina di ringraziamento): il file .ics della call prenotata, solo per chi ha il suo link.
+  if (cosa === 'call.ics' && metodo === 'GET') {
+    const p = g.prenotazione;
+    if (!p) return va(`${base}/prenota`);
+    res.writeHead(200, {
+      ...INTESTAZIONI, ...extra, 'Content-Type': 'text/calendar; charset=utf-8', 'Content-Disposition': 'attachment; filename="call-abbigliamento-vincente.ics"', 'Cache-Control': 'no-store',
+    }).end(eventoIcs(g.id, p.inizio, adesso));
+    return;
+  }
+
   if (cosa === 'risultato' || cosa === 'prenota' || cosa === 'prenotata') {
     if (dove !== 'risultato') return va(`${base}/${dove}`);
     if (metodo === 'GET') await visto(cosa);
-    if (cosa === 'risultato' && metodo === 'GET') return pag(200, paginaRisultato(base, g));
+    if (cosa === 'risultato' && metodo === 'GET') {
+      await versoCrm(a, g, gettone, 'radiografia_completata', ms);
+      return pag(200, paginaRisultato(base, g));
+    }
     if (cosa === 'prenotata' && metodo === 'GET') {
       const p = g.prenotazione;
       return p ? pag(200, paginaPrenotata(base, { ...g, prenotazione: p })) : va(`${base}/prenota`);
@@ -467,6 +485,7 @@ async function lead(
       }
       // L'orario preso da un altro resta una risposta vera, 409, con gli orari rimasti.
       if (await prenota(db, g, orario, ms) === 'preso') return paginaOrari(db, adesso, res, gettone, g, 409, 'preso', extra);
+      await versoCrm(a, g, gettone, 'call_prenotata', ms);
       return va(`${base}/prenotata`);
     }
   }
@@ -481,6 +500,28 @@ async function paginaOrari(db: Db, adesso: Temporal.Instant, res: ServerResponse
   const mio = aggiornata.prenotazione ? chiaveOrario(aggiornata.prenotazione.inizio) : null;
   const liberi = orari(adesso).filter((o) => !occupati.has(chiaveOrario(o)) || chiaveOrario(o) === mio);
   pagina(res, codice, paginaPrenota(base, aggiornata, liberi, messaggio), extra);
+}
+
+// ================= webhook verso il CRM: i dati della radiografia partono dalla coda, mai in linea =================
+
+const INDIRIZZO_LOCALE = 'http://127.0.0.1:4791';
+
+/**
+ * Mette in coda un evento per il CRM (radiografia finita, call prenotata) e sveglia la coda. Mai fa fallire la pagina del lead:
+ * se il database ha un intoppo, si scrive nel registro e il lead va avanti. Senza CRM_WEBHOOK_URL non fa niente.
+ * La «prenotata» porta con sé anche la «completata» (se per un caso non fosse ancora partita): il CRM le vuole in quell'ordine.
+ */
+async function versoCrm(a: Ambiente, g: Radiografia, gettone: string, evento: EventoCrm, ms: number): Promise<void> {
+  const { db, crm, sito } = a;
+  if (crm === null || !haContatto(g)) return;
+  try {
+    const link = `${sito.indirizzo ?? INDIRIZZO_LOCALE}/r/${gettone}`;
+    if (evento === 'call_prenotata') await accodaCrm(db, g.id, 'radiografia_completata', link, ms);
+    await accodaCrm(db, g.id, evento, link, ms);
+    crm.sveglia();
+  } catch (e) {
+    console.error(new Date().toISOString(), 'webhook CRM: non sono riuscito a mettere in coda', e);
+  }
 }
 
 // ================= prenotazione con GoHighLevel acceso: orari e appuntamento dal calendario della call 1 =================
@@ -513,7 +554,9 @@ async function prenotaGhl(
   }
   const esito = await coda.prenota(g, orario, linkLead(coda, gettone));
   switch (esito) {
-    case 'fatto': return vai(res, `${base}/prenotata`, undefined, extra);
+    case 'fatto':
+      await versoCrm(a, g, gettone, 'call_prenotata', adesso.epochMilliseconds);
+      return vai(res, `${base}/prenotata`, undefined, extra);
     case 'senza-contatto': return pag(200, paginaPrenota(base, g, [], 'senza-contatto'));
     case 'non-risponde':
       // Post/Redirect/Get: la pagina dopo dice che non è passata, e rilegge gli orari (o dice che non si leggono).
@@ -605,13 +648,13 @@ export const CRON = '/cron/coda';
 const CRON_ENTRO_MS = 40_000;
 
 async function cron(a: Ambiente, req: IncomingMessage, res: ServerResponse): Promise<void> {
-  const { db, sito, coda } = a;
+  const { db, sito, coda, crm } = a;
   if (sito.segretoCron === null) throw new RifiutoWebhook(404, 'Il cron gira solo online');
   if (req.method !== 'GET') throw new RifiutoWebhook(405, 'Solo GET');
   const scritto = req.headers.authorization;
   if (typeof scritto !== 'string' || !stessoSegreto(scritto, `Bearer ${sito.segretoCron}`)) throw new RifiutoWebhook(401, 'Non autorizzato');
   const ms = a.orologio().epochMilliseconds;
-  const invii = coda === null ? 0 : await coda.giro(CRON_ENTRO_MS);
+  const invii = (coda === null ? 0 : await coda.giro(CRON_ENTRO_MS)) + (crm === null ? 0 : await crm.giro(CRON_ENTRO_MS));
   await pulizie(db, ms);
   json(res, 200, { esito: 'fatto', invii: String(invii) }, HSTS);
 }

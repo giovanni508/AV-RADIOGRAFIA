@@ -306,7 +306,7 @@ export class ClienteGhl {
     });
   }
 
-  /** L'appuntamento di 30 minuti nel calendario della call 1, legato al contatto. Torna l'id. */
+  /** L'appuntamento di 45 minuti (MINUTI_CALL) nel calendario della call 1, legato al contatto. Torna l'id. */
   async creaAppuntamento(contatto: string, inizio: Temporal.PlainDateTime, minuti: number, titolo: string): Promise<string> {
     const r = oggetto(await this.#chiama('POST', '/calendars/events/appointments', V_CALENDARI, {
       corpo: { calendarId: this.config.calendarioId, locationId: this.config.locationId, contactId: contatto, title: titolo, appointmentStatus: 'confirmed', ...periodo(inizio, minuti) },

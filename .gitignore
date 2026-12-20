@@ -26,6 +26,9 @@ design/schermate/
 design/backup-prima-v3/
 *.mp4
 *.webm
+# ...tranne il loop 3D dell'apertura e del risultato (125 + 169 KB), che serve online
+!pubblico/media/*.mp4
+!pubblico/media/*.webm
 
 # sistema
 .DS_Store

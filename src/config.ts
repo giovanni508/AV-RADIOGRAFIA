@@ -3,6 +3,7 @@
 // Dove gira lo dice Vercel da sé: VERCEL=1 e VERCEL_ENV (production o preview). Senza, è il Mac (127.0.0.1).
 import type { Contenuti } from './contenuti.ts';
 import { leggiConfig, type ConfigGhl } from './ghl.ts';
+import { leggiConfigCrm, type ConfigCrm } from './webhook.ts';
 
 export type Ambiente = 'locale' | 'anteprima' | 'produzione';
 
@@ -29,6 +30,8 @@ export interface Sito {
 export interface Configurazione {
   databaseUrl: string;
   ghl: ConfigGhl | null;
+  /** Il webhook del workflow di GoHighLevel che riceve i dati della radiografia (CRM_WEBHOOK_URL). null = spento. */
+  crm: ConfigCrm | null;
   sito: Sito;
 }
 
@@ -49,6 +52,7 @@ export function leggiConfigurazione(env: Record<string, string | undefined>, con
   const indirizzo = v('RADIOGRAFIA_INDIRIZZO') === '' ? null : v('RADIOGRAFIA_INDIRIZZO');
   // GoHighLevel a metà: si ferma qui col messaggio di sempre, da solo, perché è quello che si corregge per primo.
   const ghl = leggiConfig(env);
+  const crm = leggiConfigCrm(env);
 
   const databaseUrl = v('DATABASE_URL');
   if (databaseUrl === '') errori.push('Manca DATABASE_URL (l’indirizzo del database, col ruolo radiografia_app).');
@@ -81,7 +85,7 @@ export function leggiConfigurazione(env: Record<string, string | undefined>, con
     contenuti,
     prova: ambiente !== 'produzione',
   };
-  return { databaseUrl, ghl, sito };
+  return { databaseUrl, ghl, crm, sito };
 }
 
 /** Il sito sul Mac, per le prove e per l'avvio locale: tutto acceso, contenuti come sono. */
