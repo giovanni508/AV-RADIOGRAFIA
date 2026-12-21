@@ -794,3 +794,8 @@ body[data-registro="negozio"] :is(.schermata-domanda,.schermata-spunto).av-corpo
   .riepilogo .n{font-size:1rem}
 }
 @media (prefers-reduced-motion:reduce){.scena .scena-prima{display:none}}
+/* la testata respira: fra la riga del marchio e la prima card (la lastra in testata) almeno 24 px */
+.av-testa .lastra{margin-top:var(--av-5)}
+/* titolo → prima card (apertura e risultato): 40 px, non 32 */
+body[data-registro="negozio"] .av-corpo:is(.apertura,.risultato){padding-top:var(--av-6)}
+body[data-registro="negozio"] .av-corpo.grazie{padding-top:var(--av-6)}

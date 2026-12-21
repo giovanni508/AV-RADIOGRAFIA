@@ -684,31 +684,20 @@ const durata = (v: { t: number; cosa: string }[]) => {
   return { dalTocco: apre.t - (v.find((x) => x.cosa === 'tocco')?.t ?? apre.t), aperto: chiude.t - apre.t, frasi: v.filter((x, i) => x.cosa === 'frase' && (v.slice(0, i).findLast((y) => y.cosa === 'frase') as { frase?: string } | undefined)?.frase !== (x as { frase?: string }).frase).map((x) => (x as { frase?: string }).frase) };
 };
 
-test('loader: dopo una risposta il velo compare subito (entro 80 ms), resta almeno 550 ms con la sua frase e poi scompare; il flusso non si rompe', async (t) => {
-  const b = await banco(t);
-  const p = await pagina(t);
-  const errori = erroriDi(p);
-  await p.context().addCookies([conRisposte(b)]);
-  await p.goto(`${b.base}/r/fascia`);
-  await p.getByRole('heading', { level: 1 }).waitFor();
+const nessunVelo = async (p: Page) => (await leggiVelo(p)).filter((x) => x.cosa === 'apre');
+/** Compila e invia i dati: da qui il velo dei risultati. */
+async function inviaDati(b: Banco, p: Page) {
+  b.avanti(20_000);
+  await p.getByLabel('Il tuo nome').fill('Carla Prova');
+  await p.getByLabel('Nome del negozio').fill('Negozio Esempio Tre');
+  await p.getByLabel('Città').fill('Napoli');
+  await p.getByLabel('Telefono').fill('333 123 4567');
+  await p.getByLabel('La tua email').fill('carla@esempio.test');
+  await p.getByLabel(/Ho letto/).check();
   await pronta(p);
-  await registraVelo(p);
-  await p.getByRole('button', { name: '10.000-25.000 €', exact: true }).click();
-  await p.getByRole('heading', { level: 1 }).filter({ hasNotText: /incassi/ }).waitFor();
-  const v = await dopoVelo(p);
-  const d = durata(v);
-  assert.ok(d.dalTocco <= 80, `il velo è comparso ${d.dalTocco} ms dopo il tocco`);
-  assert.ok(d.aperto >= 540, `il velo è rimasto aperto solo ${d.aperto} ms`);
-  assert.ok(d.aperto <= 1400, `il velo è rimasto aperto troppo: ${d.aperto} ms`);
-  assert.equal(d.frasi[0], 'Leggo la tua risposta…');
-  assert.equal(await p.locator('.rx-carico').evaluate((e) => getComputedStyle(e).visibility), 'hidden'); // chiuso: invisibile anche alla voce
-  assert.equal(await p.locator('.rx-carico').getAttribute('role'), 'status');
-  assert.equal(await p.locator('.rx-carico').getAttribute('aria-live'), 'polite');
-  assert.equal(await p.locator('.rx-carico canvas').count(), 0); // l'orb è smontata
-  assert.deepEqual(errori, []);
-});
+}
 
-test('loader: verso «Ecco cosa vedo» dice quale area si accende e dura almeno un secondo; dai dati «Calcolo i conti» poi «Metto insieme la tua radiografia» (almeno 1,2 s); prenota: orari e conferma', async (t) => {
+test('loader: fra una risposta e l’altra non c’è nessun velo e nessuna attesa artificiale (domande, «Ecco cosa vedo», «Continua», dati, orari, conferma, «Indietro»)', async (t) => {
   const b = await banco(t);
   const p = await pagina(t);
   const errori = erroriDi(p);
@@ -717,61 +706,97 @@ test('loader: verso «Ecco cosa vedo» dice quale area si accende e dura almeno 
   await p.getByRole('heading', { level: 1 }).waitFor();
   await pronta(p);
   await registraVelo(p);
+  // una risposta: la schermata arriva appena è pronta
+  let inizio = Date.now();
   await tocca(p, '10-30%');
   await p.getByRole('heading', { name: 'Ecco cosa vedo' }).waitFor();
-  let d = durata(await dopoVelo(p));
-  assert.ok(d.dalTocco <= 80, `ecco: comparso dopo ${d.dalTocco} ms`);
-  assert.ok(d.aperto >= 950, `ecco: aperto solo ${d.aperto} ms`);
-  assert.equal(d.frasi.at(-1), 'Accendo l’area Magazzino…');
+  assert.ok(Date.now() - inizio < 540, `verso «Ecco cosa vedo» ci sono voluti ${Date.now() - inizio} ms: niente attese artificiali`);
+  // «Continua», e poi «Indietro»
+  await pronta(p);
+  inizio = Date.now();
+  await p.getByRole('link', { name: 'Continua' }).click();
+  await p.getByRole('heading', { level: 1 }).filter({ hasNotText: /Ecco cosa vedo/ }).waitFor();
+  assert.ok(Date.now() - inizio < 540, `«Continua»: ${Date.now() - inizio} ms`);
+  await pronta(p);
+  inizio = Date.now();
+  await p.getByRole('link', { name: 'Indietro' }).click();
+  await p.getByRole('heading', { name: 'Ecco cosa vedo' }).waitFor();
+  assert.ok(Date.now() - inizio < 540, `«Indietro»: ${Date.now() - inizio} ms`);
+  assert.deepEqual(await nessunVelo(p), []);
+  assert.equal(await p.locator('.rx-carico.dentro').count(), 0);
 
-  // I dati: la frase dei conti, poi quella della radiografia; il velo resta almeno 1,2 s.
+  // dati → risultato: il velo c'è; la prenotazione (orari e conferma) no
   const dati = await pagina(t);
-  await dati.context().addCookies([conRisposte(b)]);
-  await dati.goto(`${b.base}/r/dati`);
-  await dati.getByRole('heading', { name: 'I tuoi dati' }).waitFor();
-  b.avanti(20_000);
-  await dati.getByLabel('Il tuo nome').fill('Carla Prova');
-  await dati.getByLabel('Nome del negozio').fill('Negozio Esempio Tre');
-  await dati.getByLabel('Città').fill('Napoli');
-  await dati.getByLabel('Telefono').fill('333 123 4567');
-  await dati.getByLabel('La tua email').fill('carla@esempio.test');
-  await dati.getByLabel(/Ho letto/).check();
-  await pronta(dati);
-  await registraVelo(dati);
-  await dati.getByRole('button', { name: 'Vedi la tua radiografia' }).click();
+  await dati.context().addCookies([conRisposte(b, { dati: true })]);
+  await dati.goto(`${b.base}/r/risultato`);
   await dati.locator('.risultato').waitFor();
-  d = durata(await dopoVelo(dati));
-  assert.deepEqual(d.frasi, ['Calcolo i conti del tuo negozio…', 'Metto insieme la tua radiografia…']);
-  assert.ok(d.aperto >= 1150, `radiografia: aperto solo ${d.aperto} ms`);
-  assert.equal(await dati.locator('form[aria-busy="true"]').count(), 0);
-
-  // Prenota: il link che legge gli orari, poi la conferma, che porta al ringraziamento (pagina nuova: il velo passa e si dissolve).
   await pronta(dati);
   await registraVelo(dati);
+  inizio = Date.now();
   await dati.getByRole('link', { name: 'Prenota la call' }).first().click();
   await dati.locator('.orari .av-scelta').first().waitFor();
-  d = durata(await dopoVelo(dati));
-  assert.deepEqual(d.frasi, ['Controllo gli orari liberi…']);
-  assert.ok(d.aperto >= 650, `orari: aperto solo ${d.aperto} ms`);
+  assert.ok(Date.now() - inizio < 640, `gli orari ci hanno messo ${Date.now() - inizio} ms`);
   await pronta(dati);
-  await registraVelo(dati);
   await dati.locator('.orari .av-scelta').first().click();
+  inizio = Date.now();
   await dati.getByRole('button', { name: 'Prenota la call' }).click();
   await dati.getByRole('heading', { level: 1, name: 'Call prenotata' }).waitFor();
-  await dati.waitForFunction(() => { const c = document.querySelector('.rx-carico'); return !c || !c.classList.contains('dentro'); }, undefined, { polling: 25 });
+  assert.ok(Date.now() - inizio < 740, `la conferma ha messo ${Date.now() - inizio} ms`);
   assert.equal(b.ghl.appuntamenti.length, 1);
+  assert.equal(await dati.evaluate(() => document.querySelectorAll('.rx-carico.dentro').length), 0);
   assert.deepEqual(errori, []);
 });
 
-test('loader: con la risposta lenta resta fino all’arrivo, blocca i tocchi (niente doppio invio), il modulo è aria-busy e il velo passa axe; se la rete cade sparisce e la pagina fa da sé', async (t) => {
+test('loader: solo verso i risultati. Dai dati «Calcolo i conti» poi «Metto insieme la tua radiografia» (almeno 1,2 s, entra subito); dal link «Rivedi la tua radiografia» «Apro la tua radiografia…» (almeno 550 ms)', async (t) => {
+  const b = await banco(t);
+  const errori: string[] = [];
+  const dati = await pagina(t);
+  errori.push(...erroriDi(dati));
+  await dati.context().addCookies([conRisposte(b)]);
+  await dati.goto(`${b.base}/r/dati`);
+  await dati.getByRole('heading', { name: 'I tuoi dati' }).waitFor();
+  await inviaDati(b, dati);
+  await registraVelo(dati);
+  await dati.getByRole('button', { name: 'Vedi la tua radiografia' }).click();
+  await dati.locator('.risultato').waitFor();
+  let d = durata(await dopoVelo(dati));
+  assert.ok(d.dalTocco <= 80, `il velo è comparso ${d.dalTocco} ms dopo il tocco`);
+  assert.deepEqual(d.frasi, ['Calcolo i conti del tuo negozio…', 'Metto insieme la tua radiografia…']);
+  assert.ok(d.aperto >= 1150, `radiografia: aperto solo ${d.aperto} ms`);
+  assert.equal(await dati.locator('form[aria-busy="true"]').count(), 0);
+  await dati.waitForTimeout(350);
+  assert.equal(await dati.locator('.rx-carico canvas').count(), 0); // l'orb è smontata
+
+  // Il risultato che si riapre da un link (dal ringraziamento): il velo breve.
+  await pronta(dati);
+  await dati.getByRole('link', { name: 'Prenota la call' }).first().click();
+  await dati.locator('.orari .av-scelta').first().waitFor();
+  await pronta(dati);
+  await dati.locator('.orari .av-scelta').first().click();
+  await dati.getByRole('button', { name: 'Prenota la call' }).click();
+  await dati.getByRole('heading', { level: 1, name: 'Call prenotata' }).waitFor();
+  await pronta(dati);
+  await registraVelo(dati);
+  await dati.getByRole('link', { name: 'Rivedi la tua radiografia' }).click();
+  await dati.locator('.risultato').waitFor();
+  d = durata(await dopoVelo(dati));
+  assert.deepEqual(d.frasi, ['Apro la tua radiografia…']);
+  assert.ok(d.aperto >= 540, `apertura del risultato: aperto solo ${d.aperto} ms`);
+  assert.equal(await dati.locator('.rx-carico').evaluate((e) => getComputedStyle(e).visibility), 'hidden'); // chiuso: invisibile anche alla voce
+  assert.equal(await dati.locator('.rx-carico').getAttribute('role'), 'status');
+  assert.equal(await dati.locator('.rx-carico').getAttribute('aria-live'), 'polite');
+  assert.deepEqual(errori, []);
+});
+
+test('loader: verso il risultato con la risposta lenta resta fino all’arrivo, blocca i tocchi (niente doppio invio), il modulo è aria-busy e il velo passa axe; una risposta lenta altrove non ha velo; se la rete cade la pagina fa da sé', async (t) => {
   const b = await banco(t);
   const p = await pagina(t);
   await p.context().addCookies([conRisposte(b)]);
-  await p.goto(`${b.base}/r/fascia`);
-  await p.getByRole('heading', { level: 1 }).waitFor();
-  await pronta(p);
+  await p.goto(`${b.base}/r/dati`);
+  await p.getByRole('heading', { name: 'I tuoi dati' }).waitFor();
+  await inviaDati(b, p);
   let richieste = 0;
-  await p.route('**/r/fascia', async (r) => {
+  await p.route('**/r/dati', async (r) => {
     if (r.request().method() !== 'POST') return r.continue();
     richieste++;
     await new Promise((ok) => { setTimeout(ok, 1500); });
@@ -779,11 +804,10 @@ test('loader: con la risposta lenta resta fino all’arrivo, blocca i tocchi (ni
   });
   await registraVelo(p);
   const inizio = Date.now();
-  await p.getByRole('button', { name: '10.000-25.000 €', exact: true }).click();
+  await p.getByRole('button', { name: 'Vedi la tua radiografia' }).click();
   await p.waitForFunction(() => document.querySelector('.rx-carico.dentro') !== null);
   await p.waitForTimeout(400);
   assert.equal(await p.locator('form[aria-busy="true"]').count(), 1);
-  // axe sul velo aperto (testo chiaro sul velo scuro, regione viva)
   await p.evaluate(axe);
   const guasti = await p.evaluate(async () => {
     const r = await (globalThis as unknown as { axe: { run: (d: Element, o: object) => Promise<{ violations: { id: string; nodes: { html: string }[] }[] }> } }).axe
@@ -791,33 +815,44 @@ test('loader: con la risposta lenta resta fino all’arrivo, blocca i tocchi (ni
     return r.violations.map((v) => `${v.id}: ${v.nodes.map((n) => n.html).join(' | ')}`);
   });
   assert.deepEqual(guasti, []);
-  // un altro tocco, sul punto di un'altra risposta, non passa (il velo copre tutto) e non parte un secondo invio
-  await p.mouse.click(195, 760);
+  await p.mouse.click(195, 760); // il velo copre tutto: un altro tocco non passa
   await p.mouse.click(195, 540);
-  await p.getByRole('heading', { level: 1 }).filter({ hasNotText: /incassi/ }).waitFor();
+  await p.locator('.risultato').waitFor();
   assert.equal(richieste, 1);
   const d = durata(await dopoVelo(p));
   assert.ok(Date.now() - inizio >= 1450 && d.aperto >= 1450, `il velo si è chiuso prima della risposta (${d.aperto} ms)`);
 
-  // La rete cade alla prima richiesta: il velo sparisce subito e la pagina riprova da sé, col modulo normale.
+  // Una risposta lenta a una domanda: nessun velo (la pillola resta «occupata», il modulo aria-busy)
   const q = await pagina(t);
   await q.context().addCookies([conRisposte(b)]);
   await q.goto(`${b.base}/r/fascia`);
   await q.getByRole('heading', { level: 1 }).waitFor();
   await pronta(q);
-  let n = 0;
   await q.route('**/r/fascia', async (r) => {
     if (r.request().method() !== 'POST') return r.continue();
-    if (n++ === 0) return r.abort('connectionreset');
-    return r.continue(); // il secondo invio è quello normale del browser
+    await new Promise((ok) => { setTimeout(ok, 1200); });
+    return r.continue();
   });
-  await registraVelo(q);
   await q.getByRole('button', { name: '10.000-25.000 €', exact: true }).click();
+  await q.waitForTimeout(700);
+  assert.equal(await q.locator('.rx-carico.dentro').count(), 0);
+  assert.equal(await q.locator('form[aria-busy="true"]').count(), 1);
   await q.getByRole('heading', { level: 1 }).filter({ hasNotText: /incassi/ }).waitFor();
-  const v = await leggiVelo(q); // (la pagina si è ricaricata: il registro sta nella memoria della scheda)
-  const apre = v.find((x) => x.cosa === 'apre');
-  const chiude = v.find((x) => x.cosa === 'chiude');
-  assert.ok(apre && chiude && chiude.t - apre.t < 540, `con la rete caduta il velo doveva sparire subito: ${JSON.stringify(v)}`);
+
+  // La rete cade alla prima richiesta: la pagina riprova da sé, col modulo normale.
+  const r = await pagina(t);
+  await r.context().addCookies([conRisposte(b)]);
+  await r.goto(`${b.base}/r/fascia`);
+  await r.getByRole('heading', { level: 1 }).waitFor();
+  await pronta(r);
+  let n = 0;
+  await r.route('**/r/fascia', async (rt) => {
+    if (rt.request().method() !== 'POST') return rt.continue();
+    if (n++ === 0) return rt.abort('connectionreset');
+    return rt.continue();
+  });
+  await r.getByRole('button', { name: '10.000-25.000 €', exact: true }).click();
+  await r.getByRole('heading', { level: 1 }).filter({ hasNotText: /incassi/ }).waitFor();
 });
 
 test('loader: con «riduci movimento» non c’è nessun velo e nessuna attesa in più; senza JavaScript la pagina non lo porta', async (t) => {

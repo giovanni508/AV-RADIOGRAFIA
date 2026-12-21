@@ -187,21 +187,17 @@ function orbSulBottone(b) {
   spazio.setAttribute('aria-hidden', 'true');
   b.prepend(spazio);
   fermaBottone?.();
-  fermaBottone = orbAttesa(spazio, { state: 'working', size: 20, box: 26 });
+  fermaBottone = orbAttesa(spazio, { state: 'working', size: 20, box: 26 }, 400);
 }
-// ---------- Il loader dopo le risposte (20/12/2026) ----------
-// Dopo OGNI risposta (una pillola, «Avanti», «Continua», i dati, l'orario) la pagina si vela subito (entro 80 ms dal tocco) con il colore della lastra,
-// un'orb grande al centro e una frase di una riga che dice cosa sta succedendo. Resta almeno 550 ms (900-1200 ms verso «Ecco cosa vedo» e verso
-// il risultato, il momento «wow») e poi, appena la schermata nuova è al suo posto, si dissolve in 180 ms. È un solo velo sull'elemento <html>:
+// ---------- Il loader dei risultati (20/12/2026; ristretto il 21/12/2026) ----------
+// Il velo a tutta pagina con l'orb e una frase c'è SOLO per i risultati: dall'invio dei dati verso «La tua radiografia» («Calcolo i conti del tuo negozio…», poi
+// «Metto insieme la tua radiografia…», almeno 1,2 s: è il momento «wow») e quando il risultato si apre da un link («Apro la tua radiografia…», almeno 550 ms).
+// Fra una domanda e l'altra, verso «Ecco cosa vedo», verso i dati, alla scelta dell'orario e con «Indietro» la navigazione è immediata: nessun velo e nessuna
+// attesa artificiale (se una richiesta è davvero lenta, dopo 400 ms compare l'orb dentro il bottone premuto). Il velo è un solo elemento su <html>:
 // sopravvive al cambio di schermata, non sposta niente (position: fixed) e blocca i tocchi finché è aperto (il doppio tocco non passa).
-// Senza JavaScript, con «riduci movimento», «risparmio dati» o rete 2G non c'è velo e non c'è nessuna attesa in più: la schermata arriva appena è pronta.
-const FRASI = {
-  inizio: 'Preparo le tue domande…', risposta: 'Leggo la tua risposta…', domanda: 'Preparo la prossima domanda…', ultimo: 'Preparo l’ultimo passo…',
-  conti: 'Calcolo i conti del tuo negozio…', radiografia: 'Metto insieme la tua radiografia…', apro: 'Apro la tua radiografia…',
-  orari: 'Controllo gli orari liberi…', call: 'Fisso la tua call…', spunti: 'Metto insieme gli spunti…',
-};
+// Senza JavaScript, con «riduci movimento», «risparmio dati» o rete 2G non c'è velo e non c'è nessuna attesa in più.
+const FRASI = { conti: 'Calcolo i conti del tuo negozio…', radiografia: 'Metto insieme la tua radiografia…', apro: 'Apro la tua radiografia…' };
 const senzaVelo = () => quiete.matches || navigator.connection?.saveData === true || /(^|-)2g$/.test(navigator.connection?.effectiveType ?? '');
-const CHIAVE_VELO = 'radiografia-velo'; // la frase del velo che passa alla pagina dopo (il ringraziamento): solo testo, solo per questa scheda
 let cappa = null;
 let cappaTesto = null;
 let carico = null; // il velo aperto adesso
@@ -220,34 +216,17 @@ if (LEAD) {
   // Pronto prima del primo tocco: il velo e il pacchetto delle orb si preparano quando il telefono è fermo.
   (window.requestIdleCallback ?? ((f) => setTimeout(f, 200)))(() => { if (!senzaVelo()) { preparaCappa(); void orbs(); } });
 }
-if (LEAD && !senzaVelo()) {
-  // Un velo passato dalla pagina di prima: ricompare senza stacchi, poi si dissolve.
-  try {
-    const frase = sessionStorage.getItem(CHIAVE_VELO);
-    if (frase) {
-      sessionStorage.removeItem(CHIAVE_VELO);
-      preparaCappa();
-      cappa.style.transition = 'none';
-      const velo = caricamento([frase, 0, 'working']);
-      requestAnimationFrame(() => { requestAnimationFrame(() => { cappa.style.transition = ''; setTimeout(() => { velo?.chiudi(); }, 260); }); });
-    }
-  } catch { /* senza memoria: nessun velo */ }
-}
-/** La frase e il tempo minimo per l'inizio di un passaggio, dall'indirizzo che si chiede e dal metodo. [frase, minimo in ms, stato dell'orb] */
+/** Il velo c'è solo verso i risultati: [frase, minimo in ms, stato dell'orb], oppure null (nessun velo). */
 function iniziale(dove, metodo) {
   const via = dove.pathname;
-  if (metodo === 'POST') {
-    if (via.endsWith('/nuova')) return [FRASI.inizio, 550, 'working'];
-    if (via.endsWith('/dati')) return [FRASI.conti, 550, 'solving'];
-    if (via.endsWith('/prenota')) return [FRASI.call, 800, 'working'];
-    return [FRASI.risposta, 550, 'working'];
-  }
-  if (via.endsWith('/prenota')) return [FRASI.orari, 700, 'working'];
-  if (via.endsWith('/risultato')) return [FRASI.apro, 550, 'solving'];
-  return [via.endsWith('/dati') ? FRASI.ultimo : FRASI.domanda, 550, 'working'];
+  if (metodo === 'POST' && via.endsWith('/dati')) return [FRASI.conti, 550, 'solving'];
+  if (metodo === 'GET' && via.endsWith('/risultato')) return [FRASI.apro, 550, 'solving'];
+  return null;
 }
 /** Apre il velo (o, se è già aperto, ne cambia la frase). Torna null dove il velo non c'è. */
-function caricamento([frase, minimo, stato]) {
+function caricamento(inizio) {
+  if (inizio === null) return null;
+  const [frase, minimo, stato] = inizio;
   if (carico) return carico.cambia(frase, minimo, stato);
   if (!LEAD || senzaVelo()) return null;
   preparaCappa();
@@ -298,16 +277,9 @@ function caricamento([frase, minimo, stato]) {
   carico = velo;
   return velo;
 }
-/** Il velo dice dove si arriva: le aree che si accendono, il risultato che si mette insieme. Si sa solo a risposta arrivata. */
-function fraseDiArrivo(arrivo, nuova, metodo) {
-  const via = arrivo.pathname;
-  if (via.includes('/ecco-')) {
-    const nome = nuova.querySelector('.area[aria-current] .area-nome')?.textContent?.trim();
-    return [nome ? `Accendo l’area ${nome}…` : FRASI.spunti, 1000, 'solving'];
-  }
-  if (via.endsWith('/risultato') && metodo === 'POST') return [FRASI.radiografia, 1200, 'solving'];
-  if (via.endsWith('/dati')) return [FRASI.ultimo, 550, 'working'];
-  return null;
+/** Dai dati al risultato: a risposta arrivata la frase passa a «Metto insieme…» (1,2 s in tutto). */
+function fraseDiArrivo(arrivo, metodo) {
+  return arrivo.pathname.endsWith('/risultato') && metodo === 'POST' ? [FRASI.radiografia, 1200, 'solving'] : null;
 }
 
 // ---------- Doppio tocco (collaudo del 10/12/2026, due giri) ----------
@@ -390,7 +362,6 @@ document.addEventListener('submit', (e) => {
   accesa = b;
   parti();
   b.classList.add('acceso');
-  try { const dove = new URL(b.formAction || b.form?.action || '', location.href); if (delLead(dove)) caricamento(iniziale(dove, 'POST')); } catch { /* senza velo: la pillola si accende lo stesso */ }
   suonaSubito('clic');
   navigator.vibrate?.(12); // dove c'è (Android): un colpetto, come un tasto vero
   document.querySelector('.area[aria-current] .osso')?.animate(
@@ -546,7 +517,7 @@ const delLead = (u) => u.origin === location.origin && u.pathname.startsWith('/r
 async function cambiaSchermata(dove, opzioni, normale, conVelo = true) {
   const mio = ++giro;
   const metodo = opzioni.method ?? 'GET';
-  const velo = conVelo ? caricamento(iniziale(dove, metodo)) : null;
+  const velo = conVelo ? caricamento(iniziale(dove, metodo)) : null; // (solo verso i risultati)
   let r, testo;
   try {
     r = await fetch(dove, { ...opzioni, credentials: 'same-origin', cache: 'no-store' });
@@ -560,17 +531,12 @@ async function cambiaSchermata(dove, opzioni, normale, conVelo = true) {
   const arrivo = new URL(r.url);
   const nuova = (r.headers.get('content-type') ?? '').includes('text/html') ? new DOMParser().parseFromString(testo, 'text/html') : null;
   if (!nuova || !delLead(arrivo) || nuova.body.dataset.registro !== 'negozio') {
-    // Una pagina che non è una schermata (il ringraziamento): il velo tiene fino al minimo e la pagina nuova lo riprende e lo toglie, senza stacchi.
-    if (velo) {
-      await velo.minimo();
-      try { sessionStorage.setItem(CHIAVE_VELO, cappaTesto?.textContent ?? ''); } catch { /* senza memoria: nessun velo sulla pagina nuova */ }
-    }
-    return location.assign(arrivo);
+    return location.assign(arrivo); // una pagina che non è una schermata (il ringraziamento): navigazione normale, subito
   }
   if (velo) {
-    const arriva = fraseDiArrivo(arrivo, nuova, metodo);
+    const arriva = fraseDiArrivo(arrivo, metodo);
     if (arriva) {
-      if (arriva[1] >= 1200) await velo.attendi(550); // «Calcolo i conti…» si legge prima di «Metto insieme…»
+      await velo.attendi(550); // «Calcolo i conti…» si legge prima di «Metto insieme…»
       velo.cambia(...arriva);
     }
     await velo.minimo();
